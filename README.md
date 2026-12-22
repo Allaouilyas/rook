@@ -1,0 +1,50 @@
+# Rook
+
+A local chess analysis studio for desktop and mobile browsers. Open a finished standard chess game, step through moves with the arrow keys, flip the board or click the evaluation graph. The green arrow suggests the next move in the displayed position. Each import starts a review. Choose a saved game from the header. Stop cancels the search and keeps partial results. Analyzing again restarts from the beginning.
+
+## Publish on GitHub Pages
+
+1. Create a free public GitHub repository. Upload the **contents** of this folder at the repository root on main. Include .github/workflows/pages.yml and package-lock.json. Git is recommended because some file pickers hide dot folders. Exclude node_modules and dist.
+2. In Settings → Pages choose GitHub Actions as the source. Under Actions → Publish Rook select Run workflow on main if the initial push preceded Pages setup.
+3. Open the deployment URL https://OWNER.github.io/REPOSITORY/ with its trailing slash. Future pushes to main rebuild and deploy. Close all older tabs and reopen after a deployment to activate the new cache.
+
+The build copies both full Stockfish binaries from the locked npm package into the Pages artifact. Never commit the generated binaries. The project uses relative paths and no server routes. GitHub Pages bandwidth and storage quotas apply. Heavy public traffic could exceed the free service limits.
+
+## Build and test
+
+Developers need Node 24 and npm. Visitors need only a current browser.
+
+    npm ci
+    npm run build
+    npm run preview
+
+Use the printed localhost URL. For a clean Chromium integration test run
+
+    npx playwright install chromium --only-shell
+    node test.mjs
+
+This serves dist at /rook/, probes both public APIs (diagnostic only), runs the Opera Game at depth 9, reloads offline and analyzes again, then imports a short PGN offline. Test a published deployment using
+
+    node test.mjs https://OWNER.github.io/REPOSITORY/
+
+In Firefox and Edge also check the initial review, reload, network disconnection, move navigation, preferences and library persistence manually. Use a fresh profile for first-visit testing.
+
+## Engine and storage
+
+React, TypeScript and Vite bundle the interface. Chessground displays positions and chess.js validates the PGN main line. Stockfish 18 runs locally in a dedicated worker. Depth 9 is a quick check. Use 14 or higher for review and 18 or 22 for difficult games. Deep searches can be slow. A 180-second timeout per command prevents indefinite stalls. Scores are from White’s perspective in pawns or moves to mate. M0 denotes checkmate.
+
+GitHub Pages cannot directly configure COOP and COEP. On HTTPS or localhost a scoped service worker caches the shell and both full WASM engines (about 226 MB combined). Wait for Cached, then reload for cross-origin isolation. The first visit normally uses one thread. Isolated pages with SharedArrayBuffer use up to four threads, reserving a logical core where possible. A failed threaded search retries with one thread. Offline use depends on available browser storage. Clearing site data or eviction can remove the cache and IndexedDB history, preferences and results. Keep original PGNs. Other apps on the same origin may access browser storage.
+
+## Imports
+
+Enter a public username to request the latest finished game via https://lichess.org/api or the latest standard game in the most recent Chess.com public monthly archive via https://api.chess.com/pub . Only the requested provider receives the username. Requests depend on public availability, browser CORS rules and provider limits. There is no proxy or account login. If blocked, download one game from its analysis or share/export menu, then select the PGN file or paste the notation and click Import & analyze. Rook is independent of Chess.com and Lichess. Use only for post-game analysis.
+
+## Interpretation
+
+The graph maps centipawns c to 100 / (1 + exp(-c/280)). This is a display heuristic, not a calibrated probability. A first-choice move is Best. Other moves losing under 2, 5, 10 or 20 points from the mover’s perspective are Excellent, Good, Inaccuracy or Mistake respectively. Larger losses are Blunders. Searches at adjacent positions can disagree. Mate scores saturate the graph.
+
+Brilliant flags selected best moves from depth 14 with a legal capture by a cheaper piece, at least two pawns of offered value net of the initial capture, a competitive resulting score and limited evaluation loss. Forced moves, promotions and already overwhelming advantages are excluded. This detects potential sacrifices. It can miss sacrifices or flag temporary offers that are easily recaptured. Explanations use actual checks, captures, engine preferences and predicted continuations. No proprietary grading model or language service is used.
+
+## Licensing
+
+GPL version 3. See LICENSE. The build generates notices.txt with license texts, credits and source locations. Keep the source repository public when distributing the site. Stockfish.js and Chessground use GPL terms. Chess pieces by Colin M. L. Burnett. React, React DOM, scheduler and idb-keyval use MIT terms and chess.js uses BSD-2-Clause.
