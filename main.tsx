@@ -7,6 +7,15 @@ import "@lichess-org/chessground/assets/chessground.cburnett.css";
 import { get, set } from "idb-keyval";
 import { analyze, grade, label, chance, type Score } from "./engine";
 import "./style.css";
+import {
+  Account,
+  Report,
+  Practice,
+  special,
+  opening,
+  type Profile,
+} from "./report";
+import "./report.css";
 const demo =
   '[White "Paul Morphy"]\n[Black "Duke & Count"]\n[Result "1-0"]\n\n1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8# 1-0';
 function parse(pgn: string) {
@@ -17,6 +26,7 @@ function parse(pgn: string) {
   const h = c.getHeaders();
   return {
     moves,
+    headers: h,
     white: h.White === "?" ? "White" : h.White,
     black: h.Black === "?" ? "Black" : h.Black,
     result: h.Result,
@@ -51,7 +61,7 @@ const key = "rook1" + location.pathname;
 function App({
   saved,
 }: {
-  saved?: { games: Game[]; depth: number; flip: boolean };
+  saved?: { games: Game[]; depth: number; flip: boolean; profile?: Profile };
 }) {
   const [games, save] = useState<Game[]>(
     saved?.games || [
@@ -60,10 +70,18 @@ function App({
   );
   const game = games[0],
     s = game.s;
-  const { moves, white, black, result } = useMemo(
+  const { moves, white, black, result, headers } = useMemo(
     () => parse(game.pgn),
     [game.pgn],
   );
+  const [profile, saveProfile] = useState<Profile>(
+    saved?.profile || { name: "", ratings: {} },
+  );
+  const [summary, show] = useState(true),
+    [tour, setTour] = useState<number[]>([]),
+    [practice, train] = useState(false);
+  const book = useMemo(() => opening(moves), [moves]);
+  const complete = s.length === moves.length + 1;
   const [i, jump] = useState(game.pgn === demo ? 31 : 1),
     [flip, turn] = useState(saved?.flip || false),
     [depth, choose] = useState(saved?.depth || 14);
@@ -84,14 +102,17 @@ function App({
   const verdict = (j: number) => {
     if (j < 0 || !s[j + 1]) return "";
     if (!grades.has(s[j + 1]))
-      grades.set(s[j + 1], grade(moves[j], s[j], s[j + 1]));
+      grades.set(
+        s[j + 1],
+        special(j, moves, s, grade(moves[j], s[j], s[j + 1]), book.count),
+      );
     return grades.get(s[j + 1])!;
   };
   useEffect(() => {
-    set(key, { games, depth, flip }).catch(() =>
+    set(key, { games, depth, flip, profile }).catch(() =>
       warn("Storage full or blocked. Changes may be temporary."),
     );
-  }, [games, depth, flip]);
+  }, [games, depth, flip, profile]);
   useEffect(() => {
     if ("serviceWorker" in navigator)
       navigator.serviceWorker
@@ -119,9 +140,15 @@ function App({
     return () => cg.destroy();
   }, [fen, flip, b]);
   useEffect(() => {
-    document.querySelector(".active")?.scrollIntoView({ block: "nearest" });
+    document
+      .querySelector(".moves .active")
+      ?.scrollIntoView({ block: "nearest" });
     function keydown(e: KeyboardEvent) {
-      if (dialog.current?.open || e.target instanceof HTMLSelectElement) return;
+      if (
+        document.querySelector("dialog[open]") ||
+        e.target instanceof HTMLSelectElement
+      )
+        return;
       if (e.key === "ArrowLeft") jump(Math.max(0, i - 1));
       if (e.key === "ArrowRight") jump(Math.min(moves.length, i + 1));
     }
@@ -133,6 +160,8 @@ function App({
     run(0);
   }
   async function review(g: Game) {
+    setTour([]);
+    show(true);
     stop();
     warn("");
     const ctrl = (job.current = new AbortController());
@@ -154,6 +183,9 @@ function App({
   function load(pgn: string) {
     try {
       const p = parse(pgn);
+      if (profile.name && p.black.toLowerCase() === profile.name) turn(true);
+      else if (profile.name && p.white.toLowerCase() === profile.name)
+        turn(false);
       dialog.current?.close();
       jump(1);
       review({ pgn, title: p.white + " vs " + p.black, s: [], depth });
@@ -171,11 +203,18 @@ function App({
     <>
       <header>
         <strong>♜ Rook</strong>
+        <Account
+          profile={profile}
+          save={saveProfile}
+          load={async (name) => load(await recent("Chess.com", name))}
+        />
         <select
           aria-label="Game library"
           value={0}
           onChange={(e) => {
             stop();
+            setTour([]);
+            show(true);
             const g = games[+e.target.value];
             save([g, ...games.filter((x) => x !== g)]);
             jump(1);
@@ -191,6 +230,10 @@ function App({
           className="primary"
           onClick={() => {
             warn("");
+            if (profile.name) {
+              change("Chess.com");
+              user.current!.value = profile.name;
+            }
             dialog.current?.showModal();
           }}
         >
@@ -235,65 +278,133 @@ function App({
             </button>
           </div>
           {error && <p role="alert">{error}</p>}
-          <article>
-            <small>
-              POSITION {i} / {moves.length}　·　{result}
-            </small>
-            <h2>
-              {m?.san || "Starting position"}　
-              <span className={verdict(i - 1)}>{i ? verdict(i - 1) : ""}</span>{" "}
-              <em>{b && label(b)}</em>
-            </h2>
-            {b ? (
-              <>
-                {m && (
+          {complete && (
+            <nav>
+              <button
+                className={summary ? "active" : ""}
+                onClick={() => show(true)}
+              >
+                Summary
+              </button>
+              <button
+                className={!summary ? "active" : ""}
+                onClick={() => show(false)}
+              >
+                Moves
+              </button>
+            </nav>
+          )}
+          {complete && summary ? (
+            <Report
+              moves={moves}
+              s={s}
+              names={[white, black]}
+              headers={headers}
+              title={headers.Opening || book.name || headers.ECO || ""}
+              depth={game.depth}
+              profile={profile}
+              verdict={verdict}
+              select={(list) => {
+                setTour(list);
+                jump(list[0]);
+                show(false);
+              }}
+            />
+          ) : (
+            <>
+              {tour.length > 0 && (
+                <nav>
+                  <button
+                    onClick={() =>
+                      jump(
+                        tour.filter((x) => x < i).at(-1) ??
+                          tour[tour.length - 1],
+                      )
+                    }
+                  >
+                    ← Previous
+                  </button>
+                  <small>
+                    {tour.includes(i) ? tour.indexOf(i) + 1 : "–"} /{" "}
+                    {tour.length}
+                  </small>
+                  <button
+                    onClick={() => jump(tour.find((x) => x > i) ?? tour[0])}
+                  >
+                    Next →
+                  </button>
+                  <button onClick={() => setTour([])}>Exit</button>
+                </nav>
+              )}
+              <article>
+                <small>
+                  POSITION {i} / {moves.length}　·　{result}
+                </small>
+                <h2>
+                  {m?.san || "Starting position"}　
+                  <span className={verdict(i - 1)}>
+                    {i ? verdict(i - 1) : ""}
+                  </span>{" "}
+                  <em>{b && label(b)}</em>
+                </h2>
+                {b ? (
+                  <>
+                    {m && (
+                      <p>
+                        {m.san.endsWith("#")
+                          ? "Checkmate."
+                          : (m.captured
+                              ? "Captures a " +
+                                {
+                                  p: "pawn",
+                                  n: "knight",
+                                  b: "bishop",
+                                  r: "rook",
+                                  q: "queen",
+                                  k: "king",
+                                }[m.captured] +
+                                " on " +
+                                m.to +
+                                ". "
+                              : "") +
+                            (m.san.endsWith("+") ? "Gives check. " : "") +
+                            (verdict(i - 1) === "Brilliant"
+                              ? "Offers material to a cheaper attacker while retaining the evaluation. "
+                              : "") +
+                            (a.line[0] === m.san
+                              ? "Stockfish’s first choice."
+                              : a.line[0]
+                                ? "Stockfish preferred " +
+                                  a.line.slice(0, 5).join(" ") +
+                                  " (" +
+                                  label(a) +
+                                  ")."
+                                : "")}
+                      </p>
+                    )}
+                    <small>CONTINUATION · D{b.depth}</small>
+                    <p>{b.line.join(" ") || "Game over"}</p>
+                    {m && a?.line.length > 0 && (
+                      <button onClick={() => train(true)}>
+                        Retry move / Show line
+                      </button>
+                    )}
+                  </>
+                ) : (
                   <p>
-                    {m.san.endsWith("#")
-                      ? "Checkmate."
-                      : (m.captured
-                          ? "Captures a " +
-                            {
-                              p: "pawn",
-                              n: "knight",
-                              b: "bishop",
-                              r: "rook",
-                              q: "queen",
-                              k: "king",
-                            }[m.captured] +
-                            " on " +
-                            m.to +
-                            ". "
-                          : "") +
-                        (m.san.endsWith("+") ? "Gives check. " : "") +
-                        (verdict(i - 1) === "Brilliant"
-                          ? "Offers material to a cheaper attacker while retaining the evaluation. "
-                          : "") +
-                        (a.line[0] === m.san
-                          ? "Stockfish’s first choice."
-                          : a.line[0]
-                            ? "Stockfish preferred " +
-                              a.line.slice(0, 5).join(" ") +
-                              " (" +
-                              label(a) +
-                              ")."
-                            : "")}
+                    {busy
+                      ? "Evaluating positions on this device…"
+                      : "Analyze the game to compare each move with Stockfish’s preferred line."}
                   </p>
                 )}
-                <small>CONTINUATION · D{b.depth}</small>
-                <p>{b.line.join(" ") || "Game over"}</p>
-              </>
-            ) : (
-              <p>
-                {busy
-                  ? "Evaluating positions on this device…"
-                  : "Analyze the game to compare each move with Stockfish’s preferred line."}
-              </p>
-            )}
-          </article>
+              </article>
+            </>
+          )}
           {s.length > 0 && (
             <svg
               viewBox="0 0 600 100"
-              onClick={(e) =>
+              onClick={(e) => (
+                show(false),
                 jump(
                   Math.round(
                     ((e.clientX -
@@ -302,7 +413,7 @@ function App({
                       moves.length,
                   ),
                 )
-              }
+              )}
             >
               <path
                 fill="#cadbd6"
@@ -324,19 +435,24 @@ function App({
               />
             </svg>
           )}
-          <div className="moves">
-            {moves.map((x, j) => (
-              <button
-                key={j}
-                className={i === j + 1 ? "active" : ""}
-                onClick={() => jump(j + 1)}
-              >
-                {x.before.split(" ")[5]}
-                {x.color === "w" ? ". " : "… "}
-                {x.san} <span className={verdict(j)}>{verdict(j)}</span>
-              </button>
-            ))}
-          </div>
+          {!(complete && summary) && (
+            <div className="moves">
+              {moves.map((x, j) => (
+                <button
+                  key={j}
+                  className={i === j + 1 ? "active" : ""}
+                  onClick={() => jump(j + 1)}
+                >
+                  {x.before.split(" ")[5]}
+                  {x.color === "w" ? ". " : "… "}
+                  {x.san} <span className={verdict(j)}>{verdict(j)}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {practice && m && a && (
+            <Practice move={m} score={a} close={() => train(false)} />
+          )}
           <small>
             {offline ? "Cached · reopen for offline analysis" : "Online mode"}
             　·　White perspective

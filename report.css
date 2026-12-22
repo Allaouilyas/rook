@@ -1,0 +1,103 @@
+.report table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 14px;
+  margin: 10px 0;
+}
+.report th:first-child {
+  width: 40%;
+  text-align: left;
+}
+.report th,
+.report td {
+  text-align: center;
+  padding: 4px 1px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.report tbody th {
+  font-weight: 500;
+  color: #c4d2d2;
+}
+.report tbody tr:nth-child(5),
+.report tbody tr:nth-last-child(3) {
+  border-top: 1px solid #405157;
+}
+.report td button {
+  width: 88%;
+  padding: 3px;
+  background: #253538;
+}
+.report button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.report td button:enabled:hover {
+  color: #102521;
+  background: #a4e6c4;
+}
+.report .accuracy td {
+  font-size: clamp(17px, 1.5vw, 23px);
+  font-weight: 700;
+  color: #a4e6c4;
+}
+.report .Blunder,
+.report .Miss {
+  color: #ff8d83;
+}
+.report .Mistake {
+  color: #ffa274;
+}
+.report .Inaccuracy {
+  color: #f2d06f;
+}
+.report .Great,
+.report .Brilliant {
+  color: #64dbf2;
+}
+.report .Best,
+.report .Excellent,
+.report .Good {
+  color: #9de4c4;
+}
+.report details {
+  font-size: 13px;
+  color: #bed0d0;
+  margin-top: 12px;
+}
+summary {
+  cursor: pointer;
+}
+.profile {
+  width: min(94vw, 470px);
+}
+.profile hr {
+  border: 0;
+  border-top: 1px solid #405157;
+  margin: 16px 0;
+}
+.profile b {
+  text-transform: capitalize;
+}
+.practice {
+  width: min(96vw, 65vh, 580px);
+}
+.practice .board {
+  width: 100%;
+}
+aside {
+  align-self: start;
+}
+main {
+  align-items: start;
+}
+main section {
+  margin: 0 auto;
+}
+@media (min-width: 821px) {
+  main section {
+    position: sticky;
+    top: 6px;
+  }
+}

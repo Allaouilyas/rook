@@ -1,5 +1,15 @@
 # Rook
 
+## Performance and practice
+
+After a review, Summary compares both players. Click a nonzero count to cycle through those moves. Review key moves prioritizes the saved player's critical decisions. Under Moves, Retry move opens a legal board before the move. Show line steps through the engine alternative.
+
+Link Chess.com stores a public username locally. Refresh retrieves public rapid, blitz, bullet and daily ratings via /pub/player/{username}/stats. If requests fail, paste the public stats JSON in the profile panel or use PGN ratings. This is not an authenticated login. Unlink removes the saved profile, retaining imported games. Matching by name alone can misidentify a player. Time controls are inferred from the base plus 40 increments.
+
+Rating at play comes from PGN tags. The optional current rating is a separate snapshot. Rook estimates game strength after eight non-book moves per player. Accuracy averages 100 exp(−loss/18) where loss is in percentage points and the top engine move has zero loss. For non-book mean accuracy Q and rating R, the estimate is R + 24(Q − 60 − R/90). Without a rating it uses 1500 + 42(Q − 77). Results are rounded to 50 and bounded to 100–3200. These coefficients are uncalibrated heuristics, not a validated Elo predictor or Chess.com scores.
+
+The small opening list marks matching sound moves as Book. Great and Miss use consecutive position swings to detect successful conversions and missed opportunities. Phases use a ten-move opening and a material threshold for the endgame. See report.tsx for definitions. Average centipawn loss excludes mate positions. Review concepts informed by [Chess.com classifications](https://support.chess.com/en/articles/8572705-how-are-moves-classified-what-is-a-blunder-or-brilliant-etc), [accuracy](https://support.chess.com/en/articles/8708970-how-is-accuracy-in-analysis-determined) and [game rating](https://support.chess.com/en/articles/10773754-how-is-game-rating-calculated-in-game-review).
+
 A local chess analysis studio for desktop and mobile browsers. Open a finished standard chess game, step through moves with the arrow keys, flip the board or click the evaluation graph. The green arrow suggests the next move in the displayed position. Each import starts a review. Choose a saved game from the header. Stop cancels the search and keeps partial results. Analyzing again restarts from the beginning.
 
 ## Publish on GitHub Pages
@@ -23,7 +33,7 @@ Use the printed localhost URL. For a clean Chromium integration test run
     npx playwright install chromium --only-shell
     node test.mjs
 
-This serves dist at /rook/, probes both public APIs (diagnostic only), runs the Opera Game at depth 9, reloads offline and analyzes again, then imports a short PGN offline. Test a published deployment using
+This serves dist at /rook/, probes both public APIs (diagnostic only), runs the Opera Game at depth 9, reopens the cached page, then disconnects and analyzes again. It checks category counts, line playback, local username linking and PGN ratings. Set EDGE=1 to use installed Microsoft Edge. Test a published deployment using
 
     node test.mjs https://OWNER.github.io/REPOSITORY/
 
