@@ -1,5 +1,15 @@
 # Rook
 
+## Exploring moves
+
+In Moves, use the arrows or Play to step through the game. Drag a piece or click its starting square and destination to start a legal variation. Undo and Redo move along that line. Return to game discards the temporary line without changing the saved review. Show on board rewinds to just before the played move and draws the engine's preferred move. Show best line plays that move and queues the continuation. The arrow in the normal position shows the best reply. The meter always scores from White's side, including after flipping the board. Mate distances use M. Engine searches run locally in Web Workers. A separate single-thread worker handles exploration, which can increase memory use during a review.
+
+The coach describes checks, immediate attacks, material changes and short engine continuations using chess.js. These are observations about a particular search line, not proof that every continuation has the same outcome. Chess clocks and approximate time spent appear when the PGN supplies clock comments and a supported time control. Sound is synthesized locally after user interaction. The mute preference is stored on the device.
+
+## Browsing older games
+
+Link a public Chess.com username, then open Game archive. Choose an available month or enter a month and click Load month. Search by opponent or date and filter by speed and result. Successfully fetched months are cached in IndexedDB for offline fallback. Unlinking clears the active profile but leaves local archives and games on this device. Clear site data to remove everything. When browser requests are unavailable, open a monthly PGN export in the same dialog. Multi-game files should contain a standard Event tag for each game. Only completed standard games are shown. Select a game to review it.
+
 ## Performance and practice
 
 After a review, Summary compares both players. Click a nonzero count to cycle through those moves. Review key moves prioritizes the saved player's critical decisions. Under Moves, Retry move opens a legal board before the move. Show line steps through the engine alternative.

@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect } from "react";
 import { Chess, type Move } from "chess.js";
 import { Chessground } from "@lichess-org/chessground";
+import { sound } from "./sound";
 import type { Dests } from "@lichess-org/chessground/types";
 import { chance, label, type Score } from "./engine";
 
@@ -528,10 +529,12 @@ export function Report({
 }
 
 export function Practice({
+  audio,
   move,
   score,
   close,
 }: {
+  audio: boolean;
   move: Move;
   score: Score;
   close: () => void;
@@ -575,6 +578,7 @@ export function Practice({
                 : "q";
             try {
               const m = chess.move({ from, to, promotion });
+              if (audio) sound(m);
               if (m.san === score.line[0]) {
                 say("Correct! " + m.san + " · " + label(score));
                 seek(1);
