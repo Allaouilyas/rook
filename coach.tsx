@@ -14,7 +14,7 @@ const names = {
 };
 const side = (m: Move) => (m.color === "w" ? "White" : "Black");
 const value = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
-function describe(m: Move) {
+export function describe(m: Move) {
   const c = new Chess(m.after),
     piece = names[m.promotion || m.piece];
   if (c.isCheckmate())
@@ -447,3 +447,4 @@ export function Board({
     </div>
   );
 }
+

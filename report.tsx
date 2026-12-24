@@ -227,87 +227,10 @@ const categories = [
   "Miss",
   "Blunder",
 ];
-const lines = [
-  "King’s Pawn|e4 e5",
-  "Queen’s Pawn|d4 d5",
-  "English|c4",
-  "Réti|Nf3 d5 c4",
-  "Indian Game|d4 Nf6",
-  "King’s Indian|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6",
-  "Nimzo-Indian|d4 Nf6 c4 e6 Nc3 Bb4",
-  "Queen’s Gambit|d4 d5 c4",
-  "Queen’s Gambit Declined|d4 d5 c4 e6",
-  "Queen’s Gambit Accepted|d4 d5 c4 dxc4",
-  "Slav|d4 d5 c4 c6",
-  "London System|d4 d5 Bf4",
-  "Sicilian|e4 c5",
-  "Open Sicilian|e4 c5 Nf3 d6 d4 cxd4 Nxd4",
-  "French|e4 e6 d4 d5",
-  "Caro-Kann|e4 c6 d4 d5",
-  "Scandinavian|e4 d5",
-  "Philidor Defense|e4 e5 Nf3 d6 d4",
-  "Italian Game|e4 e5 Nf3 Nc6 Bc4",
-  "Ruy Lopez|e4 e5 Nf3 Nc6 Bb5",
-  "Scotch|e4 e5 Nf3 Nc6 d4",
-  "Petrov|e4 e5 Nf3 Nf6",
-  "Vienna|e4 e5 Nc3",
-  "King’s Gambit|e4 e5 f4",
-  "Pirc|e4 d6 d4 Nf6 Nc3 g6",
-];
-export function opening(moves: Move[]) {
-  let count = 0,
-    name = "";
-  if (moves[0].before === new Chess().fen())
-    for (const entry of lines) {
-      const [title, path] = entry.split("|");
-      let n = 0;
-      for (const san of path.split(" ")) {
-        if (moves[n]?.san !== san) break;
-        n++;
-      }
-      count = Math.max(count, n);
-      if (n === path.split(" ").length) name = title;
-    }
-  return { name, count };
-}
 export function loss(m: Move, a: Score, b: Score) {
   return m.san === a.line[0]
     ? 0
     : Math.max(0, (m.color === "w" ? 1 : -1) * (chance(a.cp) - chance(b.cp)));
-}
-export function special(
-  j: number,
-  moves: Move[],
-  s: Score[],
-  base: string,
-  book: number,
-) {
-  const m = moves[j],
-    a = s[j],
-    b = s[j + 1];
-  if (base === "Brilliant") return base;
-  if (j < book && loss(m, a, b) < 5) return "Book";
-  if (j > 0) {
-    const swing = loss(moves[j - 1], s[j - 1], a);
-    const sign = m.color === "w" ? 1 : -1;
-    if (
-      swing >= 10 &&
-      sign * a.cp >= 170 &&
-      sign * b.cp < 70 &&
-      loss(m, a, b) >= 10
-    )
-      return "Miss";
-    if (
-      base === "Best" &&
-      swing >= 12 &&
-      sign * a.cp > 100 &&
-      sign * b.cp > 100 &&
-      !m.san.endsWith("#") &&
-      new Chess(m.before).moves().length > 1
-    )
-      return "Great";
-  }
-  return base;
 }
 export function poolFor(tc: string) {
   if (!tc || !/^(\d+)(\+\d+)?$/.test(tc))
@@ -529,12 +452,14 @@ export function Report({
 }
 
 export function Practice({
+  record,
   audio,
   move,
   score,
   close,
 }: {
   audio: boolean;
+  record: (won: boolean) => void;
   move: Move;
   score: Score;
   close: () => void;
@@ -580,12 +505,19 @@ export function Practice({
               const m = chess.move({ from, to, promotion });
               if (audio) sound(m);
               if (m.san === score.line[0]) {
+                record(true);
                 say("Correct! " + m.san + " · " + label(score));
                 seek(1);
               } else {
                 say(
-                  m.san + " was legal. Try to find Stockfish’s first choice.",
+                  m.san +
+                    (chess.isCheck() ? " gives check. " : " is legal. ") +
+                    (chess.isAttacked(m.to, chess.turn())
+                      ? "Your destination is attacked. "
+                      : "") +
+                    "Try a different move.",
                 );
+                record(false);
                 retry((n) => n + 1);
               }
             } catch {
@@ -612,9 +544,23 @@ export function Practice({
       <p role="status">
         {feedback || "Move a piece or explore the engine line."}
       </p>
+      {step < 0 && (
+        <button
+          onClick={() =>
+            say(
+              "Look for a move from " +
+                new Chess(move.before).move(score.line[0]).from +
+                ".",
+            )
+          }
+        >
+          Hint
+        </button>
+      )}{" "}
       {step < 0 ? (
         <button
           onClick={() => {
+            record(false);
             seek(1);
             say("Preferred line · " + label(score));
           }}

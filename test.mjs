@@ -1,160 +1,235 @@
+import assert from "node:assert/strict";
+import { Chess } from "chess.js";
 import { chromium } from "playwright";
-import http from "node:http";
 import fs from "node:fs";
+import http from "node:http";
 const server = http
-  .createServer((req, r) => {
+  .createServer((req, res) => {
     const path = new URL(req.url, "http://localhost").pathname;
     if (!path.startsWith("/rook/") || path.includes(".."))
-      return r.writeHead(404).end();
+      return res.writeHead(404).end();
     const file = "dist/" + (path.slice(6) || "index.html");
-    if (!fs.existsSync(file)) return r.writeHead(404).end();
-    r.setHeader(
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile())
+      return res.writeHead(404).end();
+    res.setHeader(
       "Content-Type",
       {
         js: "application/javascript",
         wasm: "application/wasm",
         html: "text/html",
         css: "text/css",
+        webmanifest: "application/manifest+json",
+        png: "image/png",
       }[file.split(".").pop()] || "text/plain",
     );
-    fs.createReadStream(file).pipe(r);
+    fs.createReadStream(file).pipe(res);
   })
   .listen(0, "127.0.0.1");
 const browser = await chromium.launch(
   process.env.EDGE ? { channel: "msedge" } : {},
 );
+const url =
+  process.argv[2] || "http://127.0.0.1:" + server.address().port + "/rook/";
+const p = await browser.newPage({ hasTouch: true });
+const errors = [];
+p.on("pageerror", (e) => {
+  errors.push(e.message);
+  console.log("ERROR", e.message);
+});
+p.setDefaultTimeout(12000);
+const btn = (name) => p.getByRole("button", { name, exact: true }),
+  click = (name) => btn(name).click(),
+  sel = (x) => p.locator(x);
+const snap = async (name) => {
+  if (process.env.PREVIEW)
+    await p.screenshot({ path: "../tmp/" + name + ".png" });
+};
+const ready = async () => sel(".surface cg-board").waitFor();
+const game =
+  '[Event "Session"]\n[White "Ada"]\n[Black "Sam"]\n[WhiteElo "1567"]\n[Date "2025.01.01"]\n[TimeControl "300"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1';
+async function load(pgn) {
+  await sel("header .primary").click();
+  await sel("dialog[open] textarea").fill(pgn);
+  await click("Import & analyze");
+}
+async function waitDone() {
+  await btn("Reanalyze").waitFor({ timeout: 280000 });
+}
 try {
-  const page = await browser.newPage();
-  page.on("pageerror", (e) => console.log(e.message));
-  page.on("worker", (w) => console.log(w.url()));
-  await page.goto(
-    process.argv[2] || "http://127.0.0.1:" + server.address().port + "/rook/",
-  );
-  await page.waitForSelector("cg-board");
-  if (process.env.PREVIEW) await page.screenshot({ path: "../tmp/review.png" });
-  console.log(
-    await page.evaluate(async () => {
-      const out = [];
-      for (const url of [
-        "https://api.chess.com/pub/player/hikaru/games/archives",
-        "https://lichess.org/api/games/user/DrNykterstein?max=1",
-      ])
-        try {
-          const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
-          out.push(r.status);
-        } catch (e) {
-          out.push(String(e));
-        }
-      return out;
-    }),
-  );
-  await page.getByText(/Cached/).waitFor({ timeout: 60000 });
-  const button = (name) => page.getByRole("button", { name, exact: true });
-  await button("Sound").click();
-  await page.getByText("Muted").waitFor();
-  await button("First").click();
-  await page.locator("aside select").selectOption("9");
-  async function square(file, rank) {
-    const board = await page.locator(".surface cg-board").boundingBox();
-    await page.mouse.click(
-      board.x + (board.width * (file - 0.5)) / 8,
-      board.y + (board.height * (8.5 - rank)) / 8,
-    );
-  }
-  await square(4, 2);
-  await square(4, 4);
-  await page.locator(".sequence").getByText("d4").waitFor();
-  await square(4, 7);
-  await square(4, 5);
-  await page.locator(".sequence").getByText("d5").waitFor();
-  await page
-    .locator(".lab")
-    .getByText(/STOCKFISH · D9/)
-    .waitFor({ timeout: 150000 });
-  await button("Undo").click();
-  await button("Redo").click();
-  await button("Return to game").click();
-  await button("Next move").click();
-  await page.locator(".insight").getByText(/e4/).waitFor();
-  await button("Game archive").click();
-  await page.locator(".archive input[type=file]").setInputFiles({
-    name: "games.pgn",
-    mimeType: "text/plain",
-    buffer: Buffer.from(
-      '[Event "A"]\n[White "Alice"]\n[Black "Bob"]\n[Result "1-0"]\n\n1. e4 e5 1-0\n\n[Event "B"]\n[White "Charlie"]\n[Black "Dave"]\n[Result "0-1"]\n\n1. f3 e5 2. g4 Qh4# 0-1',
-    ),
-  });
-  await page.getByText(/2 completed games/).waitFor();
-  await page.getByPlaceholder("Opponent or date").fill("Dave");
-  await page.getByText(/1 matches/).waitFor();
-  await page.locator(".archive").getByText("Close").click();
-  console.log("Variation and archive tests passed");
-  for (const offline of [false, true]) {
-    if (offline) {
-      await page.goto(page.url() + "?cached");
-      await page.getByText("Accuracy", { exact: true }).waitFor();
-      await page.context().setOffline(true);
-    }
-    await page.locator("aside select").selectOption("9");
-    await page.locator("aside .row .primary").click();
-    await page
-      .getByText(/Analyze again|Engine unavailable|No evaluation/)
-      .waitFor({ timeout: 90000 });
+  await p.goto(url);
+  await ready();
+  for (const [width, height] of [
+    [1440, 900],
+    [1280, 720],
+    [390, 844],
+    [320, 568],
+    [844, 390],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await p.evaluate(() => window.scrollTo(0, 0));
+    const top = (await sel(".surface").boundingBox()).y;
+    await btn("Previous move").tap();
+    await p.keyboard.press("ArrowRight");
+    await snap("screen" + width);
+    const layout = await p.evaluate(() => [
+      document.documentElement.scrollWidth,
+      scrollY,
+      document.querySelector(".surface").getBoundingClientRect().top,
+    ]);
     console.log(
-      await page.evaluate(() => [
-        crossOriginIsolated,
-        document.querySelector("aside").innerText.slice(0, 160),
-      ]),
+      width,
+      layout,
+      await p.evaluate(() =>
+        Array.from(document.querySelectorAll("body *"))
+          .filter((x) => x.getBoundingClientRect().right > innerWidth + 1)
+          .slice(0, 5)
+          .map((x) => x.tagName + "." + x.className),
+      ),
     );
-    await page.getByText("Accuracy", { exact: true }).waitFor();
-    if (process.env.PREVIEW)
-      await page.screenshot({ path: "../tmp/summary.png", fullPage: true });
-    const counts = await page.locator(".report td button").allTextContents();
-    if (
-      counts.length !== 20 ||
-      counts.reduce((n, x) => n + Number(x), 0) !== 33
-    )
-      throw Error("Incorrect totals");
-    await page.locator(".report td button:enabled").first().click();
-    await button("Show on board").click();
-    await page
-      .locator(".lab h2")
-      .filter({ hasText: /Best move/ })
-      .waitFor();
-    await page
-      .locator(".surface svg.cg-shapes line")
-      .waitFor({ state: "attached" });
-    await button("Return to game").click();
-    await page.getByText(/Retry move/).click();
-    await page.getByText("Show line", { exact: true }).click();
-    await page.locator(".practice").getByText("Close").click();
-    if (await page.locator("[role=alert]").count()) throw Error("engine");
+    assert.equal(layout[1], 0);
+    assert(Math.abs(top - layout[2]) < 1);
+    assert(layout[0] <= width + 1);
   }
-  await page.getByText("Link Chess.com").click();
-  await page.getByLabel("Chess.com username").fill("Example");
-  await page.getByText("Link profile").click();
-  await page.getByText(/Username saved locally/).waitFor();
-  await page.getByText(/Import ratings if/).click();
-  await page
-    .getByLabel("Public stats JSON")
-    .fill('{"chess_blitz":{"last":{"rating":1600}}}');
-  await page.getByText("blitz 1600", { exact: true }).waitFor();
-  await page.locator(".profile").getByText("Close").click();
-  await page.locator("header > .primary").click();
-  await page
-    .locator("dialog[open] textarea")
-    .fill(
-      '[White "Example"]\n[Black "Opponent"]\n[TimeControl "300"]\n[WhiteElo "1587"]\n[BlackElo "1700"]\n\n1. f3 e5 2. g4 Qh4# 0-1',
+  await p.setViewportSize({ width: 1366, height: 850 });
+  await click("Preferences");
+  await p.getByLabel("Explanation").selectOption("Detailed");
+  await click("Done");
+  await click("Focus");
+  assert.equal(await sel(".stamp,.insight").count(), 0);
+  await click("Focus");
+  await click("First");
+  const sq = async (f, r) => {
+    const b = await sel(".surface").boundingBox();
+    await p.touchscreen.tap(
+      b.x + (b.width * (f - 0.5)) / 8,
+      b.y + (b.height * (8.5 - r)) / 8,
     );
-  await page.getByText("Import & analyze").click();
-  await page.getByText("Analyze again").waitFor({ timeout: 90000 });
-  await page.getByRole("cell", { name: "1587", exact: true }).waitFor();
-  await page.getByText("1600", { exact: true }).waitFor();
-  await page.getByText(/Example \(you\)/).waitFor();
-  await page.getByText("Moves", { exact: true }).click();
-  await page.getByText("Last", { exact: true }).click();
-  await page.getByText(/Checkmate/).waitFor();
-  console.log("Offline PGN passed");
+  };
+  await sq(5, 2);
+  await sq(5, 4);
+  await btn("Return to game").waitFor();
+  await sq(4, 7);
+  await sq(4, 5);
+  await sel(".sequence").getByText("d5").waitFor();
+  await sq(5, 4);
+  await sq(4, 5);
+  await sel(".captures b")
+    .getByText(/./)
+    .or(sel(".captures b"))
+    .first()
+    .waitFor();
+  assert.equal(await sel(".captures b").first().innerText(), "+1");
+  await click("Game overview");
+  await click("Move review");
+  assert.equal(await sel(".sequence button").count(), 3);
+  await click("Save line");
+  await click("Return to game");
+  await click("Next move");
+  await click("Bookmark position");
+  await sel('aside select[aria-label="Analysis depth"]').selectOption("9");
+  await click("Analyze game");
+  await sel(".engine small")
+    .filter({ hasText: /Position/ })
+    .waitFor({ timeout: 170000 });
+  await click("Stop");
+  await p.reload();
+  await ready();
+  await click("Resume");
+  await waitDone();
+  await click("Game overview");
+  await snap("overview");
+  assert.equal(
+    (await sel(".report td button").allTextContents()).reduce(
+      (n, x) => n + Number(x),
+      0,
+    ),
+    33,
+  );
+  await click("Move review");
+  assert.equal(await sel(".bestChoice").count(), 0);
+  await click("Best");
+  await click("Show on board");
+  await sel(".surface svg.cg-shapes line").waitFor({ state: "attached" });
+  await click("Return to game");
+  await click("Next move");
+  assert.equal(await sel(".bestChoice").count(), 0);
+  await click("Deepen before");
+  await waitDone();
+  await click("Library");
+  const download = p.waitForEvent("download");
+  await click("Backup");
+  const file = await (await download).path();
+  const backup = JSON.parse(fs.readFileSync(file));
+  assert(backup.games[0].marks.length && backup.games[0].lines.length);
+  assert(backup.games[0].s[1].second);
+  const ann = p.waitForEvent("download");
+  await click("Annotated PGN");
+  const chess = new Chess();
+  chess.loadPgn(fs.readFileSync(await (await ann).path(), "utf8"));
+  assert.equal(chess.history().length, 33);
+  await click("Review");
+  await load(game);
+  await waitDone();
+  await click("Last");
+  await sel(".insight")
+    .filter({ hasText: /Checkmate/ })
+    .waitFor();
+  await load(game);
+  await waitDone();
+  await click("Library");
+  assert.equal(await btn("Delete").count(), 2);
+  p.once("dialog", (d) => d.accept());
+  await sel(".collection article")
+    .filter({ hasText: "Morphy" })
+    .getByText("Delete")
+    .click();
+  await sel(".file input").setInputFiles(file);
+  await p.getByText(/Backup merged/).waitFor();
+  assert.equal(await btn("Delete").count(), 2);
+  await click("Progress");
+  await snap("progress");
+  await click("Training");
+  await snap("training");
+  if (await btn("Solve").count()) {
+    await btn("Solve").first().click();
+    await click("Hint");
+    await click("Show line");
+    await sel(".practice").getByText("Close").click();
+    console.log("Training passed");
+  }
+  await click("Review");
+  await ready();
+  await p.reload();
+  await ready();
+  await p.getByText(/Cached/).waitFor({ timeout: 150000 });
+  await p.context().setOffline(true);
+  await p.reload();
+  await ready();
+  await click("Library");
+  await click("Ada vs Sam");
+  await click("Move review");
+  await click("Last");
+  await sel(".insight")
+    .filter({ hasText: /Checkmate/ })
+    .waitFor();
+  await click("Previous move");
+  await sel(".saveState").filter({ hasText: /Saved/ }).waitFor();
+  await p.reload();
+  await ready();
+  assert.match(await sel(".currentMove").textContent(), /g4/);
+  await btn("Reanalyze").waitFor();
+  await click("Next move");
+  await sel(".insight")
+    .filter({ hasText: /Checkmate/ })
+    .waitFor();
+  assert.deepEqual(errors, []);
+  console.log(
+    "PASS: mobile, desktop, material, variation, stop/reload/resume, deeper, export, restore, duplicate and offline saved game",
+  );
+} catch (e) {
+  console.log((await p.locator("body").innerText()).slice(0, 560));
+  await snap("failure");
+  throw e;
 } finally {
   await browser.close();
   server.close();

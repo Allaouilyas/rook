@@ -1,5 +1,9 @@
 import { Chess, type Move } from "chess.js";
 export type Score = {
+  requested?: number;
+  confirmed?: boolean;
+  second?: Score;
+  nodes?: number;
   cp: number;
   line: string[];
   mate?: number;

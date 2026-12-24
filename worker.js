@@ -1,7 +1,21 @@
 const prefix = "rook:" + self.registration.scope;
 const key = prefix + files.join(",");
 self.oninstall = (e) =>
-  e.waitUntil(caches.open(key).then((c) => c.addAll(files)));
+  e.waitUntil(
+    caches
+      .open(key)
+      .then((c) =>
+        c.addAll(
+          files.map(
+            (file) =>
+              new Request(new URL(file, self.registration.scope), {
+                cache: "no-cache",
+              }),
+          ),
+        ),
+      )
+      .then(() => self.skipWaiting()),
+  );
 self.onactivate = (e) =>
   e.waitUntil(
     caches

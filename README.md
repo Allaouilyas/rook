@@ -1,8 +1,18 @@
-# Rook
+# Rook Chess Studio
 
-## Exploring moves
+Review completed standard chess games locally in a browser. Import a PGN or choose a public game. Open Game overview for scores, move counts and critical decisions. Move review follows the game using arrow keys, touch controls or the graph. Best shows the recommendation before the played move. Reply evaluates the resulting position. Use Line for continuations. Play legal moves on the board, save an interesting line or bookmark the position. Return to game leaves the original moves intact. Explore preferences for hints, explanation detail and board settings.
 
-In Moves, use the arrows or Play to step through the game. Drag a piece or click its starting square and destination to start a legal variation. Undo and Redo move along that line. Return to game discards the temporary line without changing the saved review. Show on board rewinds to just before the played move and draws the engine's preferred move. Show best line plays that move and queues the continuation. The arrow in the normal position shows the best reply. The meter always scores from White's side, including after flipping the board. Mate distances use M. Engine searches run locally in Web Workers. A separate single-thread worker handles exploration, which can increase memory use during a review.
+## Automatic saving
+
+Library is local to this browser profile, site and path. IndexedDB holds games, engine checkpoints, saved lines, bookmarks, attempts and preferences independently of the application cache. Wait for Saved before closing. Stop retains completed positions. Resume continues incomplete work. Reopening a completed game or importing the same game uses saved results. Deepen individual positions for closer checks.
+
+No manual file is required. Keep on device requests persistent origin storage where supported. The browser can decline. Private windows, clearing site data, or storage pressure may remove data. Use Library → Backup for an optional JSON copy of games and reviews, then Restore in another browser. Preferences are separate. Use one active tab for edits. Public usernames do not sync private reviews. Optional sync looks for the latest public game every ten minutes while open and can miss intervening games.
+
+Training prioritizes due exercises with clear engine preferences at depth 12 or higher. Progress groups reviewed decisions by player. Suggestions and tactical explanations are heuristic. Book labels use matching prefixes from the Lichess CC0 opening dataset. Great and Brilliant require a checked alternative and a significant evaluation gap. See library.ts, engine.ts and report.tsx for the grading logic. No remote tablebase or proprietary rating model is used.
+
+## Benchmark
+
+After building run node bench.mjs with Edge installed. One local single-thread run on 13 positions of the Opera Game at depth 10 took 12.58 seconds with baseline.ts and 5.13 seconds with search.ts. Both visited 95,992 nodes, agreed on all first moves and returned identical scores. A repeat took 3.32 seconds vs 5 milliseconds using cached scores. Saved scores took 3 milliseconds to reuse. Baseline ran first, so startup and warmup affect timing. This sample did not trigger extra tactical checks. It does not measure strength or predict full-game speed.
 
 The coach describes checks, immediate attacks, material changes and short engine continuations using chess.js. These are observations about a particular search line, not proof that every continuation has the same outcome. Chess clocks and approximate time spent appear when the PGN supplies clock comments and a supported time control. Sound is synthesized locally after user interaction. The mute preference is stored on the device.
 
@@ -17,11 +27,6 @@ After a review, Summary compares both players. Click a nonzero count to cycle th
 Link Chess.com stores a public username locally. Refresh retrieves public rapid, blitz, bullet and daily ratings via /pub/player/{username}/stats. If requests fail, paste the public stats JSON in the profile panel or use PGN ratings. This is not an authenticated login. Unlink removes the saved profile, retaining imported games. Matching by name alone can misidentify a player. Time controls are inferred from the base plus 40 increments.
 
 Rating at play comes from PGN tags. The optional current rating is a separate snapshot. Rook estimates game strength after eight non-book moves per player. Accuracy averages 100 exp(−loss/18) where loss is in percentage points and the top engine move has zero loss. For non-book mean accuracy Q and rating R, the estimate is R + 24(Q − 60 − R/90). Without a rating it uses 1500 + 42(Q − 77). Results are rounded to 50 and bounded to 100–3200. These coefficients are uncalibrated heuristics, not a validated Elo predictor or Chess.com scores.
-
-The small opening list marks matching sound moves as Book. Great and Miss use consecutive position swings to detect successful conversions and missed opportunities. Phases use a ten-move opening and a material threshold for the endgame. See report.tsx for definitions. Average centipawn loss excludes mate positions. Review concepts informed by [Chess.com classifications](https://support.chess.com/en/articles/8572705-how-are-moves-classified-what-is-a-blunder-or-brilliant-etc), [accuracy](https://support.chess.com/en/articles/8708970-how-is-accuracy-in-analysis-determined) and [game rating](https://support.chess.com/en/articles/10773754-how-is-game-rating-calculated-in-game-review).
-
-A local chess analysis studio for desktop and mobile browsers. Open a finished standard chess game, step through moves with the arrow keys, flip the board or click the evaluation graph. The green arrow suggests the next move in the displayed position. Each import starts a review. Choose a saved game from the header. Stop cancels the search and keeps partial results. Analyzing again restarts from the beginning.
-
 ## Publish on GitHub Pages
 
 1. Create a free public GitHub repository. Upload the **contents** of this folder at the repository root on main. Include .github/workflows/pages.yml and package-lock.json. Git is recommended because some file pickers hide dot folders. Exclude node_modules and dist.
@@ -43,7 +48,8 @@ Use the printed localhost URL. For a clean Chromium integration test run
     npx playwright install chromium --only-shell
     node test.mjs
 
-This serves dist at /rook/, probes both public APIs (diagnostic only), runs the Opera Game at depth 9, reopens the cached page, then disconnects and analyzes again. It checks category counts, line playback, local username linking and PGN ratings. Set EDGE=1 to use installed Microsoft Edge. Test a published deployment using
+This serves dist at /rook/ and checks responsive layouts, interactive moves, checkpoints, deeper analysis, backup, restore and offline review. Set EDGE=1 for installed Edge. To check a published site run
+
 
     node test.mjs https://OWNER.github.io/REPOSITORY/
 
@@ -63,7 +69,6 @@ Enter a public username to request the latest finished game via https://lichess.
 
 The graph maps centipawns c to 100 / (1 + exp(-c/280)). This is a display heuristic, not a calibrated probability. A first-choice move is Best. Other moves losing under 2, 5, 10 or 20 points from the mover’s perspective are Excellent, Good, Inaccuracy or Mistake respectively. Larger losses are Blunders. Searches at adjacent positions can disagree. Mate scores saturate the graph.
 
-Brilliant flags selected best moves from depth 14 with a legal capture by a cheaper piece, at least two pawns of offered value net of the initial capture, a competitive resulting score and limited evaluation loss. Forced moves, promotions and already overwhelming advantages are excluded. This detects potential sacrifices. It can miss sacrifices or flag temporary offers that are easily recaptured. Explanations use actual checks, captures, engine preferences and predicted continuations. No proprietary grading model or language service is used.
 
 ## Licensing
 
