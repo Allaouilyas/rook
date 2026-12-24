@@ -136,6 +136,7 @@ function App({
     [focus, hide] = useState(false),
     [full, expand] = useState(false),
     [stage, progress] = useState(""),
+    [activePly, calculating] = useState(0),
     [side, sideFilter] = useState("Both"),
     [kind, category] = useState("Critical");
   const swipe = useRef<[number, number] | null>(null);
@@ -238,7 +239,29 @@ function App({
       navigator.serviceWorker
         .register("./sw.js")
         .then(() => navigator.serviceWorker.ready)
-        .then(() => ready(true))
+        .then(async ({ scope }) => {
+          const names = (await caches.keys()).filter((name) =>
+            name.startsWith("rook:" + scope),
+          );
+          for (const name of names) {
+            const files = (await (await caches.open(name)).keys()).map(
+              (req) => req.url,
+            );
+            if (
+              [
+                "index.html",
+                "stockfish-18-single.js",
+                "stockfish-18-single.wasm",
+              ].every((path) => files.includes(new URL(path, scope).href))
+            ) {
+              ready(true);
+              return;
+            }
+          }
+          warn(
+            "Offline files unavailable. Keep this tab online while reviewing.",
+          );
+        })
         .catch(() => warn("Offline cache unavailable."));
   }, []);
 
@@ -449,6 +472,7 @@ function App({
     stop();
     warn("");
     progress("Preparing");
+    calculating(0);
     const ctrl = (job.current = new AbortController());
     const list = parse(g.pgn).moves,
       info = opening(list);
@@ -484,10 +508,14 @@ function App({
         list,
         target,
         ctrl.signal,
-        (scores, n, label) => {
+        (scores, n, label, active) => {
           if (ctrl.signal.aborted) return;
           run(n);
           progress(label);
+          if (active !== undefined) {
+            calculating(active);
+            return;
+          }
           if (label !== "Preparing") commit(scores, false);
         },
         g.s,
@@ -752,11 +780,17 @@ function App({
               />
               {player(flip)}
               <Graph
+                moves={moves}
+                notes={notes}
                 total={moves.length}
                 at={variation?.root ?? i}
                 s={s}
-                go={navigate}
+                go={(j) => {
+                  autoplay(false);
+                  navigate(j);
+                }}
                 hide={focus || !options.bar}
+                pending={!!busy && !complete}
               />
               <nav
                 className="transport"
@@ -881,6 +915,14 @@ function App({
               )}
             </section>
             <aside className={overview ? "overview" : "review"}>
+              {!!busy && (
+                <Calculation
+                  stage={stage}
+                  moves={moves}
+                  ply={activePly}
+                  hiddenMove={focus}
+                />
+              )}
               <div className="row engine">
                 <small>{busy ? stage + " · " + busy + " CPU" : "SF 18"}</small>
                 <select
@@ -1348,3 +1390,47 @@ startup()
   .then((saved) =>
     createRoot(document.getElementById("root")!).render(<App saved={saved} />),
   );
+function Calculation({
+  stage,
+  moves,
+  ply,
+  hiddenMove,
+}: {
+  stage: string;
+  moves: Move[];
+  ply: number;
+  hiddenMove: boolean;
+}) {
+  const checking = stage.startsWith("Checking");
+  const single = stage === "Deepening" || stage === "Position";
+  const m = moves[ply - 1];
+  const [n, total] = checking
+    ? stage.slice(9).split("/").map(Number)
+    : [ply, moves.length];
+  const text =
+    stage === "Preparing"
+      ? "Starting Stockfish…"
+      : checking
+        ? "Checking key moves"
+        : single
+          ? "Deepening analysis"
+          : "Calculating moves";
+  return (
+    <section className="calculation" aria-label="Stockfish progress">
+      <div>
+        <b>{text}</b>
+        <small>
+          {!hiddenMove && m
+            ? m.before.split(" ")[5] + (m.color === "w" ? ". " : "… ") + m.san
+            : ""}
+          {!single && "  ·  " + n + " / " + total}
+        </small>
+      </div>
+      <progress
+        aria-label={text}
+        max={total}
+        value={single || !n ? undefined : n - 1}
+      />
+    </section>
+  );
+}

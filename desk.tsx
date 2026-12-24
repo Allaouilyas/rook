@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess, type Move } from "chess.js";
 import {
   download,
@@ -7,6 +7,7 @@ import {
   identify,
   restore,
   type Game,
+  type Note,
   type Options,
 } from "./library";
 import { chance, label, type Score } from "./engine";
@@ -124,72 +125,151 @@ export function Settings({
   );
 }
 export function Graph({
+  pending,
+  moves,
+  notes,
   s,
   at,
   total,
   go,
   hide,
 }: {
+  pending: boolean;
   s: Score[];
+  moves: Move[];
+  notes: Note[];
   at: number;
   total: number;
   go: (i: number) => void;
   hide: boolean;
 }) {
   const box = useRef<SVGSVGElement>(null);
-  function seek(x: number) {
-    const rect = box.current!.getBoundingClientRect();
-    go(
-      Math.max(
-        0,
-        Math.min(total, Math.round(((x - rect.left) / rect.width) * total)),
-      ),
+  const [width, resize] = useState(0);
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) =>
+      resize(entry.contentRect.width),
     );
+    observer.observe(box.current!);
+    return () => observer.disconnect();
+  }, []);
+  const [preview, peek] = useState<number | null>(null);
+  const xAt = (ply: number) =>
+    Math.max(4, Math.min(width - 4, (width * ply) / total));
+  const heightAt = (ply: number) => 100 - chance(s[ply].cp);
+  const hint =
+    preview !== null && !hide && s[preview]
+      ? { x: xAt(preview), y: heightAt(preview), value: label(s[preview]) }
+      : null;
+  function seek(x: number, move = true) {
+    const rect = box.current!.getBoundingClientRect();
+    const ply = Math.max(
+      0,
+      Math.min(total, Math.round(((x - rect.left) / rect.width) * total)),
+    );
+    peek(ply);
+    if (move) go(ply);
   }
   return (
-    <svg
-      ref={box}
-      className="chart"
-      viewBox="0 0 600 80"
-      preserveAspectRatio="none"
-      role="slider"
-      aria-label="Game position"
-      aria-valuemin={0}
-      aria-valuemax={total}
-      aria-valuenow={at}
-      tabIndex={0}
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        seek(e.clientX);
-      }}
-      onPointerMove={(e) => {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) seek(e.clientX);
-      }}
-    >
-      {!hide && s.length > 0 && (
-        <path
-          fill="#e1e3d7"
-          d={
-            "M0 80 " +
-            s
-              .map(
-                (x, j) =>
-                  "L" + (j / total) * 600 + " " + (80 - 0.8 * chance(x.cp)),
-              )
-              .join(" ") +
-            " L" +
-            ((s.length - 1) / total) * 600 +
-            " 80Z"
-          }
+    <div className="chart">
+      {pending && !hide && (
+        <div
+          aria-hidden="true"
+          className="pendingChart"
+          style={{ left: (100 * Math.max(0, s.length - 1)) / total + "%" }}
         />
       )}
-      <path stroke="#888d80" d="M0 40H600" />
-      <path
-        stroke="#ef9d4a"
-        strokeWidth="4"
-        d={"M" + (at / total) * 600 + " 0v80"}
-      />
-    </svg>
+      <svg
+        ref={box}
+        viewBox="0 0 600 80"
+        preserveAspectRatio="none"
+        role="slider"
+        aria-label="Game position"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={at}
+        aria-valuetext={
+          at
+            ? moves[at - 1]?.san +
+              " " +
+              (hide ? "" : (notes[at - 1]?.grade ?? ""))
+            : "Start"
+        }
+        tabIndex={0}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          seek(e.clientX);
+        }}
+        onPointerMove={(e) => {
+          seek(e.clientX, e.currentTarget.hasPointerCapture(e.pointerId));
+        }}
+        onPointerLeave={() => peek(null)}
+        onPointerCancel={() => peek(null)}
+        onPointerUp={(e) => {
+          if (e.pointerType === "touch") peek(null);
+        }}
+      >
+        {!hide && s.length > 0 && (
+          <path
+            fill="#fff"
+            d={
+              "M0 80 " +
+              s
+                .map(
+                  (x, j) =>
+                    "L" + (j / total) * 600 + " " + (80 - 0.8 * chance(x.cp)),
+                )
+                .join(" ") +
+              " L" +
+              ((s.length - 1) / total) * 600 +
+              " 80Z"
+            }
+          />
+        )}
+        <path stroke="#999694" d="M0 40H600" />
+        <path
+          stroke="#ba763a"
+          opacity=".7"
+          strokeWidth="1.5"
+          d={"M" + (at / total) * 600 + " 0v80"}
+        />
+      </svg>
+      {!hide &&
+        notes.map((note, j) => {
+          const ply = j + 1;
+          if (!s[ply]) return null;
+          const critical =
+            note.drop >= 5 ||
+            ["Great", "Brilliant"].includes(note.grade) ||
+            moves[j].san.endsWith("#");
+          const size = critical
+            ? Math.min(8, Math.max(4, (width / total) * 0.85))
+            : Math.min(4, Math.max(1.5, (width / total) * 0.55));
+          return (
+            <i
+              key={ply}
+              aria-hidden="true"
+              className={"moveDot " + note.grade + (critical ? " keyDot" : "")}
+              style={{
+                left: xAt(ply),
+                top: "clamp(4px," + heightAt(ply) + "%,100% - 4px)",
+                width: size,
+              }}
+            />
+          );
+        })}
+      {hint && (
+        <div
+          aria-hidden="true"
+          className={"momentHint" + (hint.x > width - 78 ? " leftHint" : "")}
+          style={{
+            left: hint.x,
+            top: "clamp(15px," + hint.y + "%,100% - 15px)",
+          }}
+        >
+          {hint.value}
+        </div>
+      )}
+    </div>
   );
 }
 export function Recommendations({

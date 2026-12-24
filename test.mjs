@@ -129,8 +129,13 @@ try {
   await sel('aside select[aria-label="Analysis depth"]').selectOption("9");
   await click("Analyze game");
   await sel(".engine small")
-    .filter({ hasText: /Position/ })
+    .filter({ hasText: /Position [2-9]/ })
     .waitFor({ timeout: 170000 });
+  await sel(".review .calculation").waitFor();
+  await click("Game overview");
+  await sel(".overview .calculation").waitFor();
+  await snap("calculating");
+  await click("Move review");
   await click("Stop");
   await p.reload();
   await ready();
@@ -138,6 +143,34 @@ try {
   await waitDone();
   await click("Game overview");
   await snap("overview");
+  assert.equal(await sel(".moveDot").count(), 33);
+  await sel(".chart svg").hover({ position: { x: 57, y: 3 } });
+  await sel(".momentHint").waitFor();
+  assert.match(
+    await sel(".momentHint").innerText(),
+    /^[+−-]?(M\d+|\d+\.\d\d)$/,
+  );
+  await snap("keychart");
+  const dot = async () => {
+    const r = await sel(".keyDot").first().boundingBox();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  };
+  await p.mouse.click(...(await dot()));
+  await sel(".insight").waitFor();
+  await p.mouse.move(0, 0);
+  await sel(".momentHint").waitFor({ state: "hidden" });
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.evaluate(
+    () =>
+      new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  await p.touchscreen.tap(...(await dot()));
+  await sel(".momentHint").waitFor({ state: "hidden" });
+  await snap("keymobile");
+  await p.setViewportSize({ width: 1366, height: 850 });
+  await click("First");
+  await click("Next move");
+  await click("Game overview");
   assert.equal(
     (await sel(".report td button").allTextContents()).reduce(
       (n, x) => n + Number(x),
@@ -202,6 +235,8 @@ try {
   await p.reload();
   await ready();
   await p.getByText(/Cached/).waitFor({ timeout: 150000 });
+  await p.waitForFunction(() => !!navigator.serviceWorker.controller);
+  if (!process.argv[2]) server.close();
   await p.context().setOffline(true);
   await p.reload();
   await ready();

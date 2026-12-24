@@ -264,6 +264,8 @@ body {
   font-size: 12px;
 }
 .work .chart {
+  position: relative;
+  min-height: 24px;
   background: #101513;
   display: block;
   margin: 1px 0 6px 42px;
@@ -272,6 +274,88 @@ body {
   cursor: crosshair;
   touch-action: pan-y;
   border-radius: 6px;
+}
+.work .chart svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.work .chart {
+  background: #4b4847;
+  isolation: isolate;
+}
+.moveDot {
+  position: absolute;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #78b864;
+  z-index: 1;
+}
+.moveDot.Book {
+  background: #c69c79;
+}
+.moveDot.Best {
+  background: #64af47;
+}
+.moveDot.Excellent {
+  background: #89c865;
+}
+.moveDot.Good {
+  background: #83ac91;
+}
+.moveDot.Brilliant {
+  background: #14b7bb;
+}
+.moveDot.Great {
+  background: #539ee8;
+}
+.moveDot.Blunder {
+  background: #fb4234;
+}
+.moveDot.Mistake {
+  background: #ff9449;
+}
+.moveDot.Miss {
+  background: #db5565;
+}
+.moveDot.Inaccuracy {
+  background: #ffbd44;
+}
+.keyDot {
+  z-index: 2;
+}
+.work .momentHint {
+  position: absolute;
+  transform: translate(12px, -50%);
+  pointer-events: none;
+  background: #fffffff0;
+  color: #353331;
+  box-shadow: 0 1px 4px #0006;
+  z-index: 3;
+  border-radius: 2px;
+  font: 700 13px/1 system-ui;
+  padding: 7px;
+  white-space: nowrap;
+}
+.work .momentHint:before {
+  content: "";
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  margin-top: -5px;
+  border: 5px solid transparent;
+  border-right-color: #fffffff0;
+}
+.work .leftHint {
+  transform: translate(calc(-100% - 12px), -50%);
+}
+.work .leftHint:before {
+  left: 100%;
+  right: auto;
+  border-color: transparent transparent transparent #fffffff0;
 }
 .work .transport,
 .work .branchBar {
@@ -845,7 +929,7 @@ body {
     width: 100%;
     height: 39px;
     margin: 1px 0;
-    background: #333b37;
+    background: #4b4847;
   }
   .work .transport button {
     background: transparent;
@@ -986,4 +1070,79 @@ body {
 .work .cg-wrap coords.ranks {
   top: 0;
   left: 2px;
+}
+.work aside .calculation {
+  order: -2;
+  background: #25372f;
+  color: #ecf7e9;
+  padding: 10px 12px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+.calculation div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.work .calculation small {
+  color: #bbe78c;
+  font: 600 12px system-ui;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+.calculation b:before {
+  content: "";
+  display: inline-block;
+  border: 2px solid #68845a;
+  border-top-color: #ceffa2;
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+  vertical-align: -2px;
+  border-radius: 50%;
+  animation: thinking 0.9s linear infinite;
+}
+.calculation progress {
+  display: block;
+  width: 100%;
+  height: 5px;
+  margin-top: 8px;
+  accent-color: #b8e785;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.pendingChart {
+  position: absolute;
+  inset: 0 0 0 auto;
+  background: linear-gradient(
+      105deg,
+      transparent 30%,
+      #b8e78529 50%,
+      transparent 70%
+    )
+    0 0/220% 100%;
+  pointer-events: none;
+  animation: scanning 2s linear infinite;
+}
+@keyframes thinking {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes scanning {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .calculation b:before,
+  .pendingChart {
+    animation: none;
+  }
 }

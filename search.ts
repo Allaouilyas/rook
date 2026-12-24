@@ -31,7 +31,7 @@ export async function search(
   moves: Move[],
   depth: number,
   signal: AbortSignal,
-  update: (scores: Score[], n: number, stage: string) => void,
+  update: (scores: Score[], n: number, stage: string, active?: number) => void,
   previous: Score[] = [],
   only?: number,
   force = false,
@@ -195,6 +195,7 @@ export async function search(
         if (cache.size > 1800) cache.delete(cache.keys().next().value!);
       }
       if (only !== undefined) {
+        update(scores, n, "Deepening", only);
         await evaluate(
           only,
           Math.max(depth, scores[only]?.requested || 0),
@@ -206,6 +207,7 @@ export async function search(
         for (let i = 0; i < positions.length; i++) {
           if (signal.aborted) throw Error();
           const old = scores[i];
+          update(scores, n, "Position " + (i + 1) + "/" + positions.length, i);
           await evaluate(
             i,
             Math.max(depth, old?.requested ?? old?.depth ?? 0),
@@ -227,7 +229,7 @@ export async function search(
             if (signal.aborted) throw Error();
             const target = Math.max(12, depth + 2);
             const stage = "Checking " + (idx + 1) + "/" + candidates.length;
-            update([...scores], n, stage);
+            update(scores, n, stage, j + 1);
             await evaluate(
               j,
               Math.max(target, scores[j].requested ?? scores[j].depth),
