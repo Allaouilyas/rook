@@ -1,7 +1,7 @@
 import { createElement, useState, useEffect, useRef, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { Chess } from "chess.js";
-import { Board, Coach, useLine, describe } from "./coach";
+import { Board, Coach, useLine, describe, ideaLines } from "./coach";
 import type { Move } from "chess.js";
 import "@lichess-org/chessground/assets/chessground.base.css";
 import "@lichess-org/chessground/assets/chessground.cburnett.css";
@@ -74,6 +74,8 @@ async function recent(site: string, name: string) {
     .find((g: { rules: string }) => g.rules === "chess").pgn;
 }
 import {
+  sourceId,
+  assess,
   Game as GameType,
   defaults,
   identify,
@@ -85,8 +87,18 @@ import {
   type Options,
 } from "./library";
 import { Collection, Graph, Settings, Recommendations } from "./desk";
+import {
+  Profiles,
+  type Link,
+  matches,
+  source,
+  keyOf,
+  finished,
+} from "./profiles";
+import { useMonitor } from "./monitor";
 import { search, version } from "./search";
 import "./workbench.css";
+import "./release.css";
 type Game = GameType;
 const example: Game = {
   pgn: demo,
@@ -101,6 +113,8 @@ function make(pgn: string): Game {
   const h = c.getHeaders();
   return {
     pgn,
+    site: source(pgn),
+    result: h.Result,
     id,
     players,
     date,
@@ -121,6 +135,11 @@ function App({
     games: Game[];
     depth: number;
     flip: boolean;
+    spectator?: boolean;
+    excluded?: string[];
+    links?: Link[];
+    activeId?: string;
+    paused?: boolean;
     profile?: Profile;
     options?: Options;
     overview?: boolean;
@@ -145,6 +164,11 @@ function App({
       ? "Storage unavailable. Export a backup before closing."
       : "",
   );
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => notify(""), 3500);
+    return () => clearTimeout(timer);
+  }, [message]);
   const [saveState, stamp] = useState(
     saved?.storageError ? "Unsaved" : "Saving…",
   );
@@ -157,6 +181,76 @@ function App({
   const [profile, saveProfile] = useState<Profile>(
     saved?.profile || { name: "", ratings: {} },
   );
+  const [excluded, exclude] = useState<string[]>(saved?.excluded ?? []);
+  const [links, setLinks] = useState<Link[]>(
+    () =>
+      saved?.links ?? [
+        ...(profile.name
+          ? [
+              {
+                site: "Chess.com" as const,
+                name: profile.name,
+                auto: false,
+                since: Date.now(),
+              },
+            ]
+          : []),
+        ...(options.lichess
+          ? [
+              {
+                site: "Lichess" as const,
+                name: options.lichess,
+                auto: false,
+                since: Date.now(),
+              },
+            ]
+          : []),
+      ],
+  );
+  const [activeId, chooseId] = useState(
+    saved?.activeId ?? (links.length ? keyOf(links[0]) : ""),
+  );
+  const active = links.find((p) => keyOf(p) === activeId);
+  const ownerName =
+    (active && matches(game, active)
+      ? active
+      : links.find((p) => matches(game, p))
+    )?.name ?? options.player.toLowerCase();
+  const reviewProfile =
+    game.site !== "Lichess" && profile.name === ownerName
+      ? profile
+      : { name: ownerName, ratings: {} };
+  const [paused, pause] = useState(saved?.paused ?? false),
+    [accounts, manage] = useState(false);
+  function linkStats(p: Profile) {
+    saveProfile(p);
+    if (!p.name) {
+      setLinks((old) =>
+        old.filter((p) => p.site !== "Chess.com" || p.name !== profile.name),
+      );
+      if (active?.site === "Chess.com" && active.name === profile.name)
+        chooseId("");
+      return;
+    }
+    const next: Link = {
+      site: "Chess.com",
+      name: p.name,
+      auto: false,
+      since: Date.now(),
+    };
+    setLinks((old) =>
+      old.some((x) => keyOf(x) === keyOf(next)) ? old : [...old, next],
+    );
+    chooseId(keyOf(next));
+  }
+  const [updated, refresh] = useState(false);
+  useEffect(() => {
+    if (!navigator.serviceWorker?.controller) return;
+    const changed = () => refresh(true);
+    navigator.serviceWorker.addEventListener("controllerchange", changed);
+    return () =>
+      navigator.serviceWorker.removeEventListener("controllerchange", changed);
+  }, []);
   const [summary, show] = useState(saved?.overview ?? !!game.checked),
     [tour, setTour] = useState<number[]>([]),
     [practice, train] = useState(false);
@@ -187,13 +281,24 @@ function App({
     [games, i],
   );
   useEffect(() => {
-    if (saved?.storageError) return;
+    if (saved?.storageError || saved?.spectator) return;
     const data = libraryGames;
     const ids = data.map((g) => key + ":game:" + g.id);
     const changes: [IDBValidKey, unknown][] = [
       [
         key + ":index",
-        { ids, depth, flip, profile, options, overview: summary },
+        {
+          ids,
+          depth,
+          flip,
+          profile,
+          options,
+          links,
+          activeId,
+          paused,
+          excluded,
+          overview: summary,
+        },
       ],
     ];
     data.forEach((g, k) => {
@@ -223,7 +328,19 @@ function App({
     return () => {
       current = false;
     };
-  }, [games, i, depth, flip, profile, options, summary]);
+  }, [
+    games,
+    i,
+    depth,
+    flip,
+    profile,
+    options,
+    summary,
+    links,
+    activeId,
+    paused,
+    excluded,
+  ]);
   function patch(x: Partial<Game>) {
     save((old) => old.map((g) => (g.id === game.id ? { ...g, ...x } : g)));
   }
@@ -239,24 +356,23 @@ function App({
       navigator.serviceWorker
         .register("./sw.js")
         .then(() => navigator.serviceWorker.ready)
-        .then(async ({ scope }) => {
-          const names = (await caches.keys()).filter((name) =>
-            name.startsWith("rook:" + scope),
-          );
-          for (const name of names) {
-            const files = (await (await caches.open(name)).keys()).map(
-              (req) => req.url,
-            );
-            if (
-              [
-                "index.html",
-                "stockfish-18-single.js",
-                "stockfish-18-single.wasm",
-              ].every((path) => files.includes(new URL(path, scope).href))
-            ) {
-              ready(true);
-              return;
-            }
+        .then(async ({ active }) => {
+          const ok = await new Promise<boolean>((resolve) => {
+            const channel = new MessageChannel();
+            const timer = setTimeout(() => {
+              channel.port1.close();
+              resolve(false);
+            }, 120000);
+            channel.port1.onmessage = (e) => {
+              clearTimeout(timer);
+              channel.port1.close();
+              resolve(e.data === true);
+            };
+            active?.postMessage("verify", [channel.port2]);
+          });
+          if (ok) {
+            ready(true);
+            return;
           }
           warn(
             "Offline files unavailable. Keep this tab online while reviewing.",
@@ -309,13 +425,51 @@ function App({
     variation && path.length
       ? [...moves.slice(0, variation.root), ...path]
       : [];
-  const analysis = useLine(history, depth);
+  const analysis = useLine(focus || !path.length ? [] : history, depth);
+  const [showIdeas, draw] = useState(false),
+    [more, expandCoach] = useState(false);
+  const attempted =
+    analysis.score && analysis.before && history.length
+      ? assess(
+          [history.at(-1)!],
+          [analysis.before, analysis.score],
+          0,
+          opening(history).count === history.length ? 1 : 0,
+        )
+      : undefined;
+
   const current = variation ? path.at(-1) || moves[variation.root - 1] : m;
   const evaluation = variation
     ? path.length
       ? analysis.score
       : s[variation.root]
     : b;
+  const idea = useMemo(
+    () =>
+      current && !focus && !practice ? ideaLines(current, evaluation) : [],
+    [current, evaluation, focus, practice],
+  );
+  const ideaButton = idea.length ? (
+    <button aria-pressed={showIdeas} onClick={() => draw(!showIdeas)}>
+      {showIdeas ? "Hide idea" : "Show idea"}
+    </button>
+  ) : null;
+  const original =
+    variation && path.length === 1 ? s[variation.root + 1] : undefined;
+  const delta =
+    original &&
+    evaluation &&
+    current &&
+    !original.mate &&
+    !evaluation.mate &&
+    Math.abs(original.cp) < 10000 &&
+    Math.abs(evaluation.cp) < 10000
+      ? ((current.color === "w" ? 1 : -1) * (evaluation.cp - original.cp)) / 100
+      : undefined;
+  useEffect(() => {
+    draw(false);
+    expandCoach(false);
+  }, [current, focus]);
   const currentFen = current?.after || moves[0].before;
   const balance = useMemo(() => material(currentFen), [currentFen]);
   const previous = useRef(current);
@@ -397,9 +551,15 @@ function App({
           )}
           {plus > 0 && <b>+{plus}</b>}
         </div>
-        {clocks[lastIndex] && <b className="clock">{clocks[lastIndex]}</b>}
+        {clocks[lastIndex] && (
+          <b className="clock">
+            {clocks[lastIndex]?.replace(/^0:/, "").split(".")[0]}
+          </b>
+        )}
         <small>
-          {currentFen.split(" ")[1] === (blackSide ? "b" : "w")
+          {!current?.san.endsWith("#") &&
+          (variation || i !== moves.length) &&
+          currentFen.split(" ")[1] === (blackSide ? "b" : "w")
             ? "● To move"
             : ""}
         </small>
@@ -440,11 +600,15 @@ function App({
     autoplay(false);
     job.current?.abort();
     run(0);
+    progress("");
   }
 
   function select(g: Game, at?: number, puzzle = false, line?: string[]) {
     if (g.id !== game.id) stop();
     else autoplay(false);
+    const owner =
+      active && matches(g, active) ? active : links.find((p) => matches(g, p));
+    if (owner) turn(g.players?.[1]?.toLowerCase() === owner.name.toLowerCase());
     visit("Review");
     hide(false);
     setTour([]);
@@ -473,6 +637,7 @@ function App({
     warn("");
     progress("Preparing");
     calculating(0);
+    run(1);
     const ctrl = (job.current = new AbortController());
     const list = parse(g.pgn).moves,
       info = opening(list);
@@ -504,6 +669,26 @@ function App({
       );
     }
     try {
+      let previous = g.s;
+      if (only === undefined && !g.s.length && target >= 12) {
+        previous = await search(
+          list,
+          8,
+          ctrl.signal,
+          (partial, n, label, active) => {
+            if (ctrl.signal.aborted) return;
+            run(n);
+            progress("Preview · " + label);
+            if (active !== undefined) calculating(active);
+            else if (partial.length) commit(partial, false);
+          },
+          [],
+          undefined,
+          false,
+          false,
+        );
+        if (ctrl.signal.aborted) return;
+      }
       const scores = await search(
         list,
         target,
@@ -518,11 +703,24 @@ function App({
           }
           if (label !== "Preparing") commit(scores, false);
         },
-        g.s,
+        previous,
         only,
         force,
       );
-      if (!ctrl.signal.aborted) commit(scores, true);
+      if (!ctrl.signal.aborted) {
+        commit(scores, true);
+        if (only === undefined) {
+          if (
+            document.hidden &&
+            "Notification" in window &&
+            Notification.permission === "granted" &&
+            alerts
+          )
+            try {
+              new Notification("Rook · Review ready");
+            } catch {}
+        }
+      }
     } catch (e) {
       if (!ctrl.signal.aborted) warn(String(e));
     } finally {
@@ -534,53 +732,99 @@ function App({
   }
   function load(pgn: string) {
     try {
+      if (!finished(pgn)) throw Error();
       const g = make(pgn),
         known = games.find((x) => x.id === g.id);
       dialog.current?.close();
       warn("");
-      if (
-        profile.name &&
-        g.players?.map((x) => x.toLowerCase()).includes(profile.name)
-      )
-        turn(g.players[1].toLowerCase() === profile.name);
+
       select(known || g);
       if (!known) review(g);
       else if (!known.checked)
         notify("Saved checkpoint opened. Choose Resume to continue.");
     } catch {
-      warn("Enter a valid standard chess PGN with moves.");
+      warn(
+        "Import a finished standard game with a final Result and matching PGN ending.",
+      );
     }
   }
+  const [alerts, setAlerts] = useState(false);
+  const [closed, closedDialog] = useState(0);
   useEffect(() => {
-    if (!options.sync) return;
-    let active = true,
-      running = false;
-    async function sync() {
-      if (running || !navigator.onLine) return;
-      running = true;
-      for (const [provider, name] of [
-        ["Chess.com", profile.name],
-        ["Lichess", options.lichess],
-      ]) {
-        if (!name || !active) continue;
-        try {
-          const g = make(await recent(provider, name));
-          if (active)
-            save((old) => (old.some((x) => x.id === g.id) ? old : [...old, g]));
-        } catch {
-          if (active)
-            notify(provider + " sync unavailable. Import a PGN instead.");
-        }
-      }
-      running = false;
+    const bump = () => closedDialog((x) => x + 1);
+    document.addEventListener("close", bump, true);
+    return () => document.removeEventListener("close", bump, true);
+  }, []);
+  const monitor = useMonitor(links, paused || !!saved?.spectator, (rows, p) => {
+    const incoming: Game[] = [];
+    for (const row of rows) {
+      try {
+        const g = make(row);
+        if (!excluded.includes(g.id!) && matches(g, p))
+          incoming.push({ ...g, site: p.site, queued: keyOf(p) });
+      } catch {}
     }
-    sync();
-    const handle = setInterval(sync, 600000);
-    return () => {
-      active = false;
-      clearInterval(handle);
-    };
-  }, [options.sync, options.lichess, profile.name]);
+    if (incoming.length)
+      save((old) => {
+        const ids = new Set(old.map((g) => g.id));
+        const extra = incoming.filter((g) => {
+          if (ids.has(g.id)) return false;
+          ids.add(g.id);
+          return true;
+        });
+        return extra.length ? [...old, ...extra] : old;
+      });
+  });
+  const queued = games.find(
+    (g) => g.queued && links.some((p) => p.auto && keyOf(p) === g.queued),
+  );
+  useEffect(() => {
+    if (
+      !queued ||
+      saved?.spectator ||
+      busy ||
+      paused ||
+      accounts ||
+      practice ||
+      variation ||
+      auto ||
+      tour.length ||
+      focus ||
+      prefs ||
+      document.querySelector("dialog[open]")
+    )
+      return;
+    const next = { ...queued, queued: undefined };
+    select(next);
+    turn(
+      next.players?.[1]?.toLowerCase() ===
+        links.find((p) => keyOf(p) === queued.queued)?.name.toLowerCase(),
+    );
+    show(true);
+    void review(next);
+  }, [
+    queued,
+    closed,
+    busy,
+    paused,
+    accounts,
+    practice,
+    variation,
+    auto,
+    tour.length,
+    focus,
+    prefs,
+    page,
+  ]);
+  useEffect(() => {
+    document.title = busy
+      ? "Rook · " + stage
+      : game.checked
+        ? "Rook · Review ready"
+        : monitor.startsWith("Waiting")
+          ? "Rook · Waiting for game"
+          : "Rook · Chess studio";
+  }, [busy, stage, game.checked, monitor]);
   const status = busy
     ? "Stop"
     : !s.length
@@ -624,7 +868,9 @@ function App({
       style={{ "--size": options.size + "%" } as React.CSSProperties}
     >
       <header>
-        <strong>♜ Rook</strong>
+        <strong>
+          ♜ Rook<sup>2.0</sup>
+        </strong>
         <div className="mobileTitle">
           <b>{page === "Review" ? "Game Review" : page}</b>
           <small>
@@ -639,7 +885,7 @@ function App({
           className="saveState"
           title="Saved automatically in this browser"
         >
-          {saveState}
+          {saved?.spectator ? "View only" : saveState}
         </small>
         <nav>
           {["Review", "Library", "Training", "Progress"].map((p) => (
@@ -678,6 +924,15 @@ function App({
             </button>
           ))}
         </nav>
+        <button
+          className="picker"
+          aria-label="Profiles"
+          title={monitor}
+          onClick={() => manage(true)}
+        >
+          <span>{active?.name || "Profiles"}</span>{" "}
+          {paused ? "Ⅱ" : links.some((p) => p.auto) ? "●" : "♙"}⌄
+        </button>
         <button aria-label="Preferences" onClick={() => settings(true)}>
           ⚙
         </button>
@@ -685,10 +940,43 @@ function App({
           ＋ Import
         </button>
       </header>
+      {saved?.spectator && (
+        <p role="alert">
+          Another Rook tab owns this library. Changes here are temporary. Close
+          the other tab and reload to save here.
+        </p>
+      )}
       {message && (
         <button className="notice" onClick={() => notify("")}>
           {message} ×
         </button>
+      )}
+      {accounts && (
+        <Profiles
+          links={links}
+          active={activeId}
+          update={(next) => {
+            setLinks(next);
+            if (
+              profile.name &&
+              !next.some(
+                (p) => p.site === "Chess.com" && p.name === profile.name,
+              )
+            )
+              saveProfile({ name: "", ratings: {} });
+          }}
+          choose={chooseId}
+          pause={() => pause(!paused)}
+          paused={paused}
+          status={monitor}
+          latest={async (p) => {
+            const row = await recent(p.site, p.name);
+            if (!finished(row, p.name)) throw Error();
+            chooseId(keyOf(p));
+            load(row);
+          }}
+          close={() => manage(false)}
+        />
       )}
       {prefs && (
         <Settings
@@ -714,19 +1002,40 @@ function App({
         >
           {audio ? "Sound on" : "Muted"}
         </button>
-        <Archive key={profile.name} name={profile.name} open={load} />
+        <button onClick={() => manage(true)}>Playing profiles</button>
+        <Archive
+          key={activeId}
+          site={active?.site}
+          name={active?.name ?? ""}
+          open={load}
+        />
+        <small>{monitor}</small>
+        {"Notification" in window && (
+          <button
+            aria-pressed={alerts}
+            onClick={async () =>
+              setAlerts(
+                !alerts &&
+                  (await Notification.requestPermission()) === "granted",
+              )
+            }
+          >
+            Review alerts {alerts ? "on" : "off"}
+          </button>
+        )}
         <Account
           profile={profile}
-          save={saveProfile}
+          save={linkStats}
           load={async (name) => load(await recent("Chess.com", name))}
         />
       </div>
       {page !== "Review" ? (
         <Collection
-          key={page}
+          key={page + activeId}
+          account={active}
           page={page}
           games={libraryGames}
-          player={options.player || profile.name || options.lichess}
+          player={active?.name || options.player}
           select={select}
           save={(next) => {
             if (next[0]?.id !== game.id || next[0]?.s !== game.s) {
@@ -734,6 +1043,14 @@ function App({
               jump(next[0]?.at ?? 1);
               show(!!next[0]?.checked);
             }
+            exclude((prev) => [
+              ...new Set([
+                ...prev,
+                ...games
+                  .filter((g) => !next.some((x) => x.id === g.id))
+                  .map((g) => g.id!),
+              ]),
+            ]);
             save(next);
           }}
           importGame={imported}
@@ -774,11 +1091,21 @@ function App({
                 last={current}
                 flip={flip}
                 score={focus ? undefined : evaluation}
-                arrows={arrows}
+                ideas={showIdeas ? idea : undefined}
+                arrows={arrows && !showIdeas}
                 play={play}
-                badge={variation || focus ? "" : verdict(i - 1)}
+                badge={
+                  focus
+                    ? ""
+                    : variation
+                      ? attempted?.grade || ""
+                      : verdict(i - 1)
+                }
               />
               {player(flip)}
+            </section>
+            <div className="timeline">
+              {" "}
               <Graph
                 moves={moves}
                 notes={notes}
@@ -810,8 +1137,20 @@ function App({
                   }
                 }}
               >
-                <button onClick={() => turn(!flip)}>Flip</button>
-                <button onClick={() => navigate(0)}>First</button>
+                <button
+                  onClick={() => turn(!flip)}
+                  aria-label="Flip"
+                  title="Flip board"
+                >
+                  ⇅
+                </button>
+                <button
+                  onClick={() => navigate(0)}
+                  aria-label="First"
+                  title="First"
+                >
+                  |‹
+                </button>
                 <button aria-label="Previous move" onClick={() => step(-1)}>
                   ←
                 </button>
@@ -834,8 +1173,15 @@ function App({
                 <button aria-label="Next move" onClick={() => step(1)}>
                   →
                 </button>
-                <button onClick={() => navigate(moves.length)}>Last</button>
                 <button
+                  onClick={() => navigate(moves.length)}
+                  aria-label="Last"
+                  title="Last"
+                >
+                  ›|
+                </button>
+                <button
+                  aria-label={auto ? "Pause" : "Play"}
                   disabled={
                     variation
                       ? variation.cursor === variation.path.length
@@ -846,7 +1192,7 @@ function App({
                     autoplay(!auto);
                   }}
                 >
-                  {auto ? "Pause" : "Play"}
+                  {auto ? "Ⅱ" : "▶"}
                 </button>
                 <button
                   aria-label="Bookmark position"
@@ -913,7 +1259,7 @@ function App({
                   the game
                 </div>
               )}
-            </section>
+            </div>
             <aside className={overview ? "overview" : "review"}>
               {!!busy && (
                 <Calculation
@@ -966,41 +1312,46 @@ function App({
               {error && <p role="alert">{error}</p>}
 
               {!focus && !overview && !variation && (
-                <div className="smart">
-                  <select
-                    aria-label="Smart moves"
-                    value={kind}
-                    onChange={(e) => {
-                      category(e.target.value);
-                      setTour([]);
-                    }}
-                  >
-                    {["Critical", "All", ...grades].map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Smart side"
-                    value={side}
-                    onChange={(e) => {
-                      sideFilter(e.target.value);
-                      setTour([]);
-                    }}
-                  >
-                    {["Both", "White", "Black"].map((x) => (
-                      <option key={x}>{x}</option>
-                    ))}
-                  </select>
-                  <button
-                    disabled={!selected.length}
-                    onClick={() => {
-                      setTour(selected);
-                      navigate(selected[0]);
-                    }}
-                  >
-                    Review {selected.length}
-                  </button>
-                </div>
+                <details className="filterBar">
+                  <summary>
+                    Review filters · {kind} · {side} · {selected.length}
+                  </summary>
+                  <div className="smart">
+                    <select
+                      aria-label="Smart moves"
+                      value={kind}
+                      onChange={(e) => {
+                        category(e.target.value);
+                        setTour([]);
+                      }}
+                    >
+                      {["Critical", "All", ...grades].map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Smart side"
+                      value={side}
+                      onChange={(e) => {
+                        sideFilter(e.target.value);
+                        setTour([]);
+                      }}
+                    >
+                      {["Both", "White", "Black"].map((x) => (
+                        <option key={x}>{x}</option>
+                      ))}
+                    </select>
+                    <button
+                      disabled={!selected.length}
+                      onClick={() => {
+                        setTour(selected);
+                        navigate(selected[0]);
+                      }}
+                    >
+                      Review {selected.length}
+                    </button>
+                  </div>
+                </details>
               )}
               {focus ? (
                 <article>
@@ -1040,6 +1391,27 @@ function App({
                         : "Choose a move")}{" "}
                     <em>{evaluation ? label(evaluation) : "…"}</em>
                   </h2>
+                  {attempted && (
+                    <div className="compare">
+                      <b>{attempted.grade}</b> ·{" "}
+                      {analysis.preview
+                        ? "Provisional"
+                        : "Depth " + analysis.score?.depth}{" "}
+                      · {label(analysis.before!)} → {label(evaluation!)}
+                      {original && variation && (
+                        <p>
+                          Played {moves[variation.root].san} {label(original)}{" "}
+                          {delta !== undefined &&
+                            " · " +
+                              (delta > 0 ? "+" : "") +
+                              delta.toFixed(2) +
+                              " for " +
+                              (current?.color === "w" ? "White" : "Black")}
+                        </p>
+                      )}
+                      {ideaButton}
+                    </div>
+                  )}
                   <div className="sequence">
                     {variation.path.map((x, k) => (
                       <button
@@ -1054,9 +1426,9 @@ function App({
                   {path.length > 0 && (
                     <Coach
                       move={path.at(-1)!}
-                      a={path.length === 1 ? s[variation.root] : undefined}
+                      a={analysis.before}
                       b={evaluation}
-                      grade=""
+                      grade={attempted?.grade || ""}
                     />
                   )}
                   {analysis.error && <p role="alert">{analysis.error}</p>}
@@ -1090,11 +1462,6 @@ function App({
                         : "Select a piece and try a different move."}
                     </p>
                   )}
-                  {variation.root === i - 1 && b && (
-                    <p>
-                      In the game · {m.san} {label(b)}
-                    </p>
-                  )}
                 </article>
               ) : complete && overview ? (
                 <>
@@ -1108,6 +1475,18 @@ function App({
                     Start review　 →
                   </button>
                   <div className="overviewNote">
+                    {!game.checked && (
+                      <p>Provisional results · verification pending</p>
+                    )}
+                    <Lessons
+                      notes={notes}
+                      moves={moves}
+                      player={reviewProfile.name}
+                      white={white}
+                      black={black}
+                      go={navigate}
+                      elapsed={elapsed}
+                    />
                     <small>
                       {result}　·　
                       {headers.TimeControl || game.speed || "Unspecified time"}
@@ -1135,7 +1514,9 @@ function App({
                       .slice(0, 4)
                       .map((x) => (
                         <button key={x.k} onClick={() => navigate(x.k + 1)}>
-                          {x.k + 1} · {moves[x.k].san} {x.grade}
+                          {moves[x.k].before.split(" ")[5]}
+                          {moves[x.k].color === "w" ? ". " : "… "}
+                          {moves[x.k].san} {x.grade}
                         </button>
                       ))}
                   </div>
@@ -1146,7 +1527,7 @@ function App({
                     headers={headers}
                     title={headers.Opening || book.name || headers.ECO || ""}
                     depth={game.depth}
-                    profile={profile}
+                    profile={reviewProfile}
                     verdict={verdict}
                     select={(list) => {
                       setTour(list);
@@ -1182,37 +1563,99 @@ function App({
                     </nav>
                   )}
                   <article className="explain">
-                    <small>
-                      POSITION {i} / {moves.length}　·　{result}
-                      {elapsed[i - 1]}
-                    </small>
-                    <h2>
-                      {m?.san || "Starting position"}　
-                      <span className={verdict(i - 1)}>
-                        {i ? verdict(i - 1) : ""}
-                      </span>{" "}
-                      <em>
-                        {a && b ? label(a) + " → " + label(b) : b && label(b)}
-                      </em>
-                    </h2>
+                    <div className="coachNote">
+                      <small>
+                        {m?.color === "b" ? "BLACK" : "WHITE"} · {i} /{" "}
+                        {moves.length}　·　{result}
+                        {elapsed[i - 1]}
+                      </small>
+                      <h2>
+                        {m
+                          ? m.before.split(" ")[5] +
+                            (m.color === "w" ? ". " : "… ") +
+                            m.san
+                          : "Starting position"}
+                        　
+                        <span className={verdict(i - 1)}>
+                          {i ? verdict(i - 1) : ""}
+                        </span>{" "}
+                        {notes[i - 1]?.tricky && <small>Tricky</small>}
+                        <em>{b && label(b)}</em>
+                      </h2>
 
-                    {m ? (
-                      <div className="insight">
-                        <p>{notes[i - 1]?.text || describe(m)}</p>
-                        {options.detail !== "Concise" && (
-                          <p>{notes[i - 1]?.reason}</p>
-                        )}
-                        {options.detail === "Detailed" && a && b && (
-                          <p>
-                            White evaluation {label(a)} → {label(b)} · D
-                            {a.depth}/{b.depth} · {notes[i - 1]?.theme}
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <p>Starting position</p>
-                    )}
+                      {m ? (
+                        <div className="insight">
+                          <p>{notes[i - 1]?.text || describe(m)}</p>
+                          {(more || options.detail === "Detailed") && (
+                            <p>{notes[i - 1]?.reason}</p>
+                          )}
+                          {(more || options.detail === "Detailed") &&
+                            a &&
+                            b &&
+                            a.line[0] &&
+                            a.line[0] !== m.san && (
+                              <p>
+                                <b>Better · {a.line[0]}</b>{" "}
+                                {describe(new Chess(m.before).move(a.line[0]))}{" "}
+                                {b.line[0] &&
+                                  "After " +
+                                    m.san +
+                                    ", " +
+                                    b.line.slice(0, 4).join(" ") +
+                                    " is one likely continuation."}
+                              </p>
+                            )}
+                          {(more || options.detail === "Detailed") &&
+                            a &&
+                            b && (
+                              <p>
+                                White evaluation {label(a)} → {label(b)} · D
+                                {a.depth}/{b.depth} · {notes[i - 1]?.theme}
+                              </p>
+                            )}
+                        </div>
+                      ) : (
+                        <p>Starting position</p>
+                      )}
+                      {showIdeas && (
+                        <small>
+                          {idea.map((l) => l.kind + " " + l.to).join(" · ")}
+                        </small>
+                      )}
+                    </div>
                     <Recommendations
+                      controls={
+                        <>
+                          {a && b && m && options.detail !== "Detailed" && (
+                            <button onClick={() => expandCoach(!more)}>
+                              {more ? "Less" : "Explain"}
+                            </button>
+                          )}
+                          {ideaButton}
+                          {selected.length > 0 ? (
+                            <button
+                              className="advance"
+                              aria-label="Next key moment"
+                              onClick={() =>
+                                navigate(
+                                  selected.find((j) => j > i) ?? selected[0],
+                                )
+                              }
+                            >
+                              Next key ›
+                            </button>
+                          ) : (
+                            i < moves.length && (
+                              <button
+                                className="advance"
+                                onClick={() => navigate(i + 1)}
+                              >
+                                Next ›
+                              </button>
+                            )
+                          )}
+                        </>
+                      }
                       key={
                         options.mode === "On demand"
                           ? game.id + "-" + i
@@ -1229,25 +1672,28 @@ function App({
                       }
                     />
                     {a && (
-                      <div className="row">
-                        <small>
-                          {notes[i - 1]?.confidence} · D{a.depth}
-                        </small>
-                        <button
-                          disabled={!!busy}
-                          onClick={() => review(game, i - 1)}
-                        >
-                          Deepen before
-                        </button>
-                        {b && b.line.length > 0 && (
+                      <details>
+                        <summary>More · Engine depth</summary>
+                        <div className="row">
+                          <small>
+                            {notes[i - 1]?.confidence} · D{a.depth}
+                          </small>
                           <button
                             disabled={!!busy}
-                            onClick={() => review(game, i)}
+                            onClick={() => review(game, i - 1)}
                           >
-                            Deepen after
+                            Deepen before
                           </button>
-                        )}
-                      </div>
+                          {b && b.line.length > 0 && (
+                            <button
+                              disabled={!!busy}
+                              onClick={() => review(game, i)}
+                            >
+                              Deepen after
+                            </button>
+                          )}
+                        </div>
+                      </details>
                     )}
                     {!b && (
                       <p>
@@ -1282,7 +1728,28 @@ function App({
                       {x.color === "w" ? ". " : "… "}
                       {x.san}{" "}
                       {!focus && (
-                        <span className={verdict(j)}>{verdict(j)}</span>
+                        <span
+                          className={"moveGrade " + verdict(j)}
+                          title={verdict(j)}
+                          aria-label={verdict(j)}
+                        >
+                          {
+                            (
+                              {
+                                Book: "≡",
+                                Best: "★",
+                                Excellent: "✓",
+                                Good: "✓",
+                                Inaccuracy: "?!",
+                                Mistake: "?",
+                                Miss: "×",
+                                Blunder: "??",
+                                Great: "!",
+                                Brilliant: "!!",
+                              } as Record<string, string>
+                            )[verdict(j)]
+                          }
+                        </span>
                       )}
                     </button>
                   ))}
@@ -1330,6 +1797,7 @@ function App({
           Close
         </button>
         <h2>Import game</h2>
+        <p>Finished standard games only. Never use Rook during play.</p>
         <select value={site} onChange={(e) => change(e.target.value)}>
           <option>Lichess</option>
           <option>Chess.com</option>
@@ -1362,7 +1830,15 @@ function App({
         </button>
       </dialog>
       <footer>
-        Independent project · Unaffiliated with Chess.com or Lichess ·{" "}
+        {updated && (
+          <button
+            disabled={!!busy || saveState !== "✓ Saved"}
+            onClick={() => location.reload()}
+          >
+            Update available · reload
+          </button>
+        )}{" "}
+        Rook 2.0 · Local library · Unaffiliated with Chess.com or Lichess ·{" "}
         <a href="./notices.txt">Licenses & source</a>
       </footer>
     </div>
@@ -1373,7 +1849,15 @@ async function startup() {
   if (index) {
     const games = await getMany<Game>(index.ids);
     if (games.some((g) => !g)) throw Error("Missing saved game");
-    return { ...index, games };
+    return {
+      ...index,
+      games: (games as Game[]).map((g) => ({
+        ...g,
+        id: sourceId(g.pgn) ?? g.id,
+        site: g.site || source(g.pgn),
+        result: g.result || g.pgn.match(/\[Result "([^"]+)"/)?.[1],
+      })),
+    };
   }
   const old = await get(key);
   if (!old) return;
@@ -1385,11 +1869,91 @@ async function startup() {
   );
   return { ...old, games: games.map((g) => ({ ...make(g.pgn), ...g })) };
 }
-startup()
-  .catch(() => ({ storageError: true }))
-  .then((saved) =>
-    createRoot(document.getElementById("root")!).render(<App saved={saved} />),
+async function start(spectator = false) {
+  const saved = await startup().catch(() => ({ storageError: true }));
+  createRoot(document.getElementById("root")!).render(
+    <App saved={{ ...saved, spectator }} />,
   );
+}
+if (navigator.locks)
+  void navigator.locks.request(
+    key + ":writer",
+    { ifAvailable: true },
+    async (lock) => {
+      await start(!lock);
+      if (lock)
+        await new Promise<void>((done) =>
+          window.addEventListener("pagehide", () => done(), { once: true }),
+        );
+    },
+  );
+else void start();
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+function Lessons({
+  notes,
+  moves,
+  player,
+  white,
+  black,
+  go,
+  elapsed,
+}: {
+  notes: ReturnType<typeof assess>[];
+  moves: Move[];
+  player?: string;
+  white: string;
+  black: string;
+  go: (j: number) => void;
+  elapsed: string[];
+}) {
+  const own =
+    player === white.toLowerCase()
+      ? "w"
+      : player === black.toLowerCase()
+        ? "b"
+        : undefined;
+  const decisions = notes
+    .map((x, j) => ({ ...x, j, m: moves[j] }))
+    .filter((x) => !own || x.m.color === own);
+  const costly = decisions
+    .filter((x) => x.drop >= 5)
+    .sort((a, b) => b.drop - a.drop);
+  const best =
+    decisions.find((x) => x.grade === "Brilliant" || x.grade === "Great") ??
+    decisions.find((x) => x.grade === "Best");
+  const slow = [...decisions].sort(
+    (a, b) =>
+      parseFloat(elapsed[b.j]?.slice(3) || "0") -
+      parseFloat(elapsed[a.j]?.slice(3) || "0"),
+  )[0];
+  return (
+    <details className="lessons">
+      <summary>
+        {own ? "Your" : "Game"} lessons ·{" "}
+        {costly[0] ? "Revisit " + costly[0].m.san : "Key decisions"}
+      </summary>
+      {costly.slice(0, 3).map((x) => (
+        <p key={x.j}>
+          <button onClick={() => go(x.j + 1)}>
+            {x.m.san} · {x.grade}
+          </button>{" "}
+          {x.reason || x.text}
+        </p>
+      ))}
+      {best && (
+        <button onClick={() => go(best.j + 1)}>Highlight · {best.m.san}</button>
+      )}
+      {slow && elapsed[slow.j] && (
+        <button onClick={() => go(slow.j + 1)}>
+          Longest think · {slow.m.san}
+          {elapsed[slow.j]}
+        </button>
+      )}
+    </details>
+  );
+}
 function Calculation({
   stage,
   moves,
@@ -1407,8 +1971,9 @@ function Calculation({
   const [n, total] = checking
     ? stage.slice(9).split("/").map(Number)
     : [ply, moves.length];
-  const text =
-    stage === "Preparing"
+  const text = stage.startsWith("Preview")
+    ? "Quick preview"
+    : stage === "Preparing"
       ? "Starting Stockfish…"
       : checking
         ? "Checking key moves"

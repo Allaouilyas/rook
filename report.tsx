@@ -300,10 +300,7 @@ export function Report({
     r.length ? mean(r.map((x) => x.accuracy)).toFixed(1) + "%" : "—";
   const players = names.map((name, k) => {
     const list = rows.filter((x) => x.side === k);
-    const mine =
-      !!profile.name &&
-      name.toLowerCase() === profile.name &&
-      !/lichess/i.test(headers.Site || "");
+    const mine = !!profile.name && name.toLowerCase() === profile.name;
     const current = mine && pool ? profile.ratings[pool] : undefined;
     const rating = Number(headers[k ? "BlackElo" : "WhiteElo"]) || undefined;
     const cp = list.flatMap((x) => (x.cp == null ? [] : [x.cp]));
@@ -440,10 +437,10 @@ export function Report({
           scores. Short games and forced lines can inflate them.
         </p>
         <p>
-          Book uses a small opening list. Great marks a strong conversion after
-          a large swing. Miss marks a lost winning opportunity after an opponent
-          error. Opening covers up to ten moves per side. Endgame starts at 26
-          or fewer combined non-pawn material points.{" "}
+          Book uses known opening sequences. Great requires a verified gap to
+          the second choice. Miss marks a lost winning opportunity after an
+          opponent error. Opening covers up to ten moves per side. Endgame
+          starts at 26 or fewer combined non-pawn material points.{" "}
           {profile.date && "Profile ratings last checked " + profile.date + "."}
         </p>
       </details>

@@ -1,0 +1,460 @@
+.work .picker {
+  max-width: 155px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.work .accounts {
+  width: min(550px, 95vw);
+  max-height: 85dvh;
+  padding: 20px;
+  background: var(--panel);
+  color: var(--ink);
+}
+.accounts article {
+  padding: 15px 0;
+  border-top: 1px solid var(--line);
+}
+.accounts label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.work .accounts input[type="checkbox"] {
+  width: 18px;
+  accent-color: #75a54e;
+}
+.work .accounts input {
+  min-width: 0;
+}
+.work .accounts p {
+  font-size: 14px;
+  color: var(--soft);
+}
+.ideas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 6;
+}
+.work main {
+  grid-template-areas: "board tabs" "board panel" "board timeline";
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.work .timeline {
+  grid-area: timeline;
+  min-width: 0;
+  width: 100%;
+}
+.work .timeline .chart,
+.work .timeline nav {
+  width: 100%;
+  margin: 0 0 5px;
+}
+.work .timeline .tip {
+  display: none;
+}
+.work .timeline .transport button {
+  font-size: 18px;
+  line-height: 1;
+  min-height: 36px;
+  padding: 4px;
+}
+.work .timeline .branchBar button {
+  min-width: 0;
+}
+.work .compare {
+  padding: 6px 0;
+}
+.work .explain details {
+  font-size: 12px;
+}
+.work summary {
+  cursor: pointer;
+  padding: 6px 0;
+  font-weight: 600;
+}
+.work .lessons {
+  font-size: 14px;
+}
+.work .compactActions {
+  gap: 4px;
+  margin: 6px 0;
+}
+.work .compactActions button:last-of-type {
+  background: #427337;
+  color: white;
+}
+.work .timeline .chart {
+  overflow: hidden;
+}
+.work .notice {
+  max-width: 90vw;
+}
+.work .lab .insight p {
+  font-size: 14px;
+}
+@media (min-width: 861px) {
+  .work main > section {
+    max-width: min(100%, calc(100dvh - 136px));
+  }
+  .work.full main > section {
+    max-width: min(100%, calc(100dvh - 70px));
+  }
+  .work main {
+    grid-template-columns: minmax(
+        0,
+        min(var(--size), max(52%, calc(100dvh - 130px)))
+      ) minmax(345px, 1fr);
+    gap: 8px 18px;
+  }
+  .work aside article.explain {
+    padding: 10px 13px;
+  }
+  .work .explain h2 {
+    font-size: 20px;
+    line-height: 1.25;
+    margin: 3px 0;
+  }
+  .work .explain .insight p {
+    font-size: 14px;
+    margin: 6px 0;
+    line-height: 1.4;
+  }
+  .work .explain button {
+    min-height: 30px;
+    font-size: 13px;
+    padding: 5px 9px;
+  }
+  .work .explain .actions {
+    margin: 5px 0;
+    gap: 5px;
+  }
+  .work .moves button {
+    min-height: 30px;
+    padding: 4px 9px;
+  }
+  .work .review {
+    gap: 6px;
+  }
+  .work .player .clock {
+    background: #303b36;
+    color: #f6f7ef;
+    font-variant-numeric: tabular-nums;
+    padding: 4px 9px;
+    border-radius: 5px;
+  }
+}
+@media (max-width: 1020px) {
+  .work .picker span {
+    display: none;
+  }
+  .work header .picker {
+    padding-inline: 5px;
+  }
+  .work header {
+    gap: 4px;
+  }
+  .work header strong {
+    margin: 0;
+  }
+}
+@media (max-width: 860px) and (orientation: portrait), (max-width: 640px) {
+  .work .timeline {
+    max-width: 600px;
+    margin: auto;
+  }
+  .work .timeline .transport button {
+    min-height: 40px;
+  }
+  .work .timeline .transport button.currentMove {
+    font-size: 13px;
+  }
+  .work .timeline .chart {
+    margin-bottom: 1px;
+  }
+  .work .compactActions button {
+    flex: 1;
+    min-height: 40px;
+    font-size: 12px;
+    padding: 4px;
+  }
+  .work header .picker {
+    font-size: 15px;
+    background: transparent;
+  }
+  .work .accounts form {
+    flex-wrap: wrap;
+  }
+  .work .accounts form input {
+    max-width: 100%;
+  }
+}
+@media (max-width: 360px) {
+  .work header {
+    gap: 2px;
+    padding-inline: 0;
+  }
+  .work .mobileTitle b {
+    font-size: 14px;
+  }
+  .work .timeline .transport button {
+    font-size: 15px;
+  }
+}
+@media (orientation: landscape) and (max-height: 600px) {
+  .work .timeline .transport button {
+    min-height: 29px;
+  }
+  .work .timeline nav {
+    margin-bottom: 0;
+  }
+  .work .timeline .chart {
+    height: 24px;
+  }
+  .work header .saveState {
+    display: none;
+  }
+  .work header nav button {
+    padding-inline: 6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .work * {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.work header sup {
+  margin-left: 6px;
+  font: 600 11px system-ui;
+  letter-spacing: 0.02em;
+  color: var(--soft);
+}
+.work .review .filterBar {
+  order: 1;
+  font-size: 12px;
+  color: var(--soft);
+}
+.work .review .moves {
+  order: 2;
+  display: grid;
+  gap: 0;
+  grid-auto-rows: minmax(32px, auto);
+  align-content: start;
+  background: var(--base);
+  border-radius: 9px;
+}
+.work .moves button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  background: transparent;
+  border-radius: 0;
+  font-variant-numeric: tabular-nums;
+  min-height: 32px;
+  padding: 4px 12px;
+}
+.work .moves button:nth-child(4n + 1),
+.work .moves button:nth-child(4n + 2) {
+  background: color-mix(in srgb, var(--button) 48%, transparent);
+}
+.work .moves button.active {
+  color: var(--green);
+  background: var(--button);
+  box-shadow: inset 3px 0 var(--green);
+}
+.work .moves .moveGrade:not(:empty) {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #609538;
+  color: white;
+  font: bold 11px/1 system-ui;
+}
+.work .moves .moveGrade.Blunder {
+  background: #c23e39;
+}
+.work .moves .moveGrade.Miss {
+  background: #b44668;
+}
+.work .moves .moveGrade.Book {
+  background: #956845;
+}
+.work .moves .moveGrade.Inaccuracy {
+  background: #efbb50;
+  color: #362511;
+}
+.work .moves .moveGrade.Mistake {
+  background: #df792e;
+}
+.work .moves .moveGrade.Great {
+  background: #348abd;
+}
+.work .moves .moveGrade.Brilliant {
+  background: #0d878a;
+}
+.work aside.review article.explain {
+  background: transparent;
+  padding: 0;
+  color: var(--ink);
+  border: 0;
+}
+.work aside.review article.explain:before {
+  display: none;
+}
+.work .coachNote {
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: #f6f6ee;
+  color: #213027;
+}
+.work .coachNote h2 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 17px;
+  margin: 3px 0;
+}
+.work .coachNote h2 span {
+  font-size: 16px;
+  color: #38632a;
+}
+.work .coachNote h2 .Blunder,
+.work .coachNote h2 .Mistake,
+.work .coachNote h2 .Miss {
+  color: #a03c28;
+}
+.work .coachNote h2 .Inaccuracy {
+  color: #865913;
+}
+.work .coachNote h2 .Brilliant,
+.work .coachNote h2 .Great {
+  color: #146875;
+}
+.work .coachNote h2 em {
+  margin-left: auto;
+  font: bold 13px system-ui;
+  color: #fafcf5;
+  background: #303a33;
+  border-radius: 5px;
+  padding: 3px 7px;
+}
+.work .coachNote .insight p {
+  margin: 5px 0 1px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.work .explain .coachNote small {
+  color: #516453;
+  font-size: 11px;
+}
+.work .explain .actions {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 5px;
+  margin: 8px 0 0;
+}
+.work .explain .actions button {
+  background: var(--button);
+  color: var(--ink);
+  min-height: 36px;
+  font-size: 13px;
+  flex: 1;
+  white-space: nowrap;
+  padding: 4px 6px;
+}
+.work .explain .actions button[aria-label="More actions"] {
+  flex: 0 0 35px;
+}
+.work .explain .actions button.advance,
+.work .explain .actions button[aria-pressed="true"] {
+  color: #193315;
+  background: var(--green);
+}
+.work.Light .explain .actions button.advance,
+.work.Light .explain .actions button[aria-pressed="true"] {
+  color: white;
+}
+.work aside .explain details summary {
+  padding: 7px 0 0;
+  color: var(--soft);
+}
+.work .explain .bestChoice {
+  color: #203025;
+  border-radius: 8px;
+  padding: 9px;
+  background: #ebf5e3;
+}
+.work .explain .bestChoice button {
+  background: #315c33;
+  color: white;
+}
+.work .explain .bestChoice p {
+  margin: 4px 0;
+}
+.work .review .explain details small {
+  color: var(--soft);
+}
+.work .lessons summary {
+  color: var(--green);
+}
+.work .report td button {
+  min-height: 28px;
+  padding: 2px 5px;
+  background: transparent;
+}
+.work .report td button:enabled:hover {
+  color: var(--green);
+  background: var(--button);
+}
+@media (max-width: 860px) and (orientation: portrait), (max-width: 640px) {
+  .work .review .moves:not(.sheet) {
+    display: none;
+  }
+  .work .review .moves.sheet {
+    grid-auto-rows: 42px;
+  }
+  .work .explain .actions button {
+    font-size: 12px;
+    min-height: 42px;
+    padding-inline: 2px;
+  }
+  .work .coachNote {
+    padding: 8px 11px;
+  }
+  .work .review .filterBar {
+    order: 5;
+  }
+  .work .coachNote > small:first-child {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .work .explain .actions {
+    flex-wrap: wrap;
+  }
+  .work .explain .actions button {
+    min-width: 53px;
+  }
+}
+
+.work .coachNote em:empty {
+  display: none;
+}
+.work .review article.explain > p {
+  font-size: 13px;
+  margin: 5px 0;
+  color: var(--soft);
+}
+.work .timeline .transport button {
+  font-variant-numeric: tabular-nums;
+}

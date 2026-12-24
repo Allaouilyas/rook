@@ -9,7 +9,7 @@ export const defaults = {
   detail: "Standard",
   theme: "Dark",
   board: "Sage",
-  size: 56,
+  size: 63,
   speed: 1550,
   bar: true,
   arrows: true,
@@ -39,12 +39,16 @@ export type Note = {
   phase: string;
   drop: number;
   theme: string;
+  tricky?: boolean;
 };
 export type Game = {
   pgn: string;
   title: string;
   s: Score[];
   depth: number;
+  site?: "Chess.com" | "Lichess";
+  result?: string;
+  queued?: string;
   id?: string;
   at?: number;
   star?: boolean;
@@ -229,7 +233,7 @@ export function assess(
     )
       g = "Best";
   }
-  if (j < book && drop < 5) g = "Book";
+  if (j < book && drop < 5 && !m.san.endsWith("#")) g = "Book";
   else if (
     g === "Best" &&
     serious &&
@@ -296,6 +300,14 @@ export function assess(
             : sign * a.cp < 0
               ? "Defense"
               : phase;
+  if (
+    a.mate != null &&
+    a.mate * sign > 0 &&
+    (b.mate == null || b.mate * sign < 0) &&
+    !best
+  )
+    reason +=
+      " The engine found a forced mate before this move, but no longer sees it in this line.";
   const confidence = forced
     ? "Forced"
     : uncertain(m, a, b) && !a.confirmed
@@ -303,8 +315,23 @@ export function assess(
       : a.confirmed
         ? "Checked"
         : "Standard";
+  const tricky = !!(
+    drop < 2 &&
+    g !== "Book" &&
+    b.confirmed &&
+    b.second &&
+    b.depth >= 12 &&
+    b.mate == null &&
+    Math.abs(b.cp) < 350 &&
+    -sign * (chance(b.cp) - chance(b.second.cp)) >= 15 &&
+    new Chess(m.after).moves().length > 1
+  );
+  if (tricky)
+    reason +=
+      " Only one reply holds the evaluation in the top two engine lines. The runner-up gives up at least 15 estimated percentage points.";
   const entry = {
     grade: g,
+    tricky,
     text,
     reason: reason.trim(),
     confidence,
@@ -315,6 +342,17 @@ export function assess(
   };
   memo.set(b, { a, prev, m, entry });
   return entry;
+}
+export function sourceId(pgn: string) {
+  const chess = pgn.match(
+    /\[Link "https:\/\/(?:www\.)?chess\.com\/game\/(live|daily)\/(\d+)/i,
+  );
+  const li = pgn.match(/\[Site "https:\/\/lichess\.org\/([a-zA-Z0-9]{8})/i);
+  return chess
+    ? "chess:" + chess[1] + ":" + chess[2]
+    : li
+      ? "lichess:" + li[1]
+      : undefined;
 }
 export function identify(pgn: string) {
   const c = new Chess();
@@ -328,12 +366,14 @@ export function identify(pgn: string) {
     moves,
     players,
     date,
-    id: JSON.stringify([
-      players.map((x) => x.toLowerCase()),
-      date,
-      moves[0].before,
-      moves.map((m) => m.lan),
-    ]),
+    id:
+      sourceId(pgn) ??
+      JSON.stringify([
+        players.map((x) => x.toLowerCase()),
+        date,
+        moves[0].before,
+        moves.map((m) => m.lan),
+      ]),
   };
 }
 export function enrich(g: Game, moves: Move[], book = opening(moves)) {
@@ -372,6 +412,7 @@ export function restore(data: unknown): Game[] {
     return enrich(
       {
         ...g,
+        queued: undefined,
         id,
         players,
         date,

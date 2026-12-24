@@ -1,21 +1,32 @@
 const prefix = "rook:" + self.registration.scope;
 const key = prefix + files.join(",");
+let pending;
+function ensureFiles() {
+  return (pending ??= (async () => {
+    const cache = await caches.open(key);
+    const existing = new Set((await cache.keys()).map((r) => r.url));
+    const missing = files
+      .map((f) => new URL(f, self.registration.scope).href)
+      .filter((url) => !existing.has(url));
+    if (missing.length)
+      await cache.addAll(
+        missing.map((url) => new Request(url, { cache: "no-cache" })),
+      );
+  })().finally(() => {
+    pending = undefined;
+  }));
+}
 self.oninstall = (e) =>
-  e.waitUntil(
-    caches
-      .open(key)
-      .then((c) =>
-        c.addAll(
-          files.map(
-            (file) =>
-              new Request(new URL(file, self.registration.scope), {
-                cache: "no-cache",
-              }),
-          ),
-        ),
-      )
-      .then(() => self.skipWaiting()),
-  );
+  e.waitUntil(ensureFiles().then(() => self.skipWaiting()));
+self.onmessage = (e) => {
+  if (e.data === "verify" && e.ports[0])
+    e.waitUntil(
+      ensureFiles().then(
+        () => e.ports[0].postMessage(true),
+        () => e.ports[0].postMessage(false),
+      ),
+    );
+};
 self.onactivate = (e) =>
   e.waitUntil(
     caches

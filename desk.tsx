@@ -101,25 +101,7 @@ export function Settings({
           onChange={(e) => set({ player: e.target.value })}
         />
       </label>
-      <label>
-        Lichess username
-        <input
-          value={value.lichess}
-          onChange={(e) => set({ lichess: e.target.value })}
-        />
-      </label>
-      <label>
-        Check latest games every 10 minutes
-        <input
-          type="checkbox"
-          checked={value.sync}
-          onChange={() => set({ sync: !value.sync })}
-        />
-      </label>
-      <p>
-        While open, checks the linked Chess.com and saved Lichess usernames.
-        Adds the latest completed game to Library without switching games.
-      </p>
+      <p>Manage automatic review and public usernames in Profiles.</p>{" "}
       <button onClick={() => onChange(defaults)}>Restore defaults</button>
     </dialog>
   );
@@ -273,6 +255,7 @@ export function Graph({
   );
 }
 export function Recommendations({
+  controls,
   move,
   a,
   b,
@@ -281,6 +264,7 @@ export function Recommendations({
   explore,
   retry,
 }: {
+  controls?: React.ReactNode;
   move?: Move;
   a?: Score;
   b?: Score;
@@ -290,46 +274,57 @@ export function Recommendations({
   retry: () => void;
 }) {
   const [view, choose] = useState("");
-  const enabled = (v: string) => mode === "Always visible" || view === v;
+  const [extras, toggleExtras] = useState(false);
+  const enabled = (v: string) =>
+    mode === "Always visible" || (view === v && (v === "Best" || extras));
   const best = move && a?.line[0],
     reply = b?.line[0];
   const pick = (v: string) => choose(view === v ? "" : v);
   return (
     <div className="recs">
       <div className="actions">
-        {mode !== "Always visible" && (
-          <>
-            {best && (
-              <button
-                aria-pressed={enabled("Best")}
-                onClick={() => pick("Best")}
-              >
-                Best
-              </button>
-            )}
-            {reply && (
-              <>
-                <button
-                  aria-pressed={enabled("Reply")}
-                  onClick={() => pick("Reply")}
-                >
-                  Reply
-                </button>
-                <button
-                  aria-pressed={enabled("Line")}
-                  onClick={() => pick("Line")}
-                >
-                  Line
-                </button>
-              </>
-            )}
-          </>
+        {best && mode !== "Always visible" && (
+          <button aria-pressed={enabled("Best")} onClick={() => pick("Best")}>
+            Best
+          </button>
         )}
-        {best && <button onClick={retry}>Retry</button>}
-        {move && (
-          <button onClick={() => explore(true, [], false)}>Try another</button>
+        {controls}
+        {(move || reply) && (
+          <button
+            aria-label="More actions"
+            aria-expanded={extras}
+            onClick={() => toggleExtras(!extras)}
+          >
+            •••
+          </button>
         )}
       </div>
+      {extras && (
+        <div className="actions extras">
+          {reply && mode !== "Always visible" && (
+            <>
+              <button
+                aria-pressed={enabled("Reply")}
+                onClick={() => pick("Reply")}
+              >
+                Reply
+              </button>
+              <button
+                aria-pressed={enabled("Line")}
+                onClick={() => pick("Line")}
+              >
+                Line
+              </button>
+            </>
+          )}
+          {best && <button onClick={retry}>Retry</button>}
+          {move && (
+            <button onClick={() => explore(true, [], false)}>
+              Try another
+            </button>
+          )}
+        </div>
+      )}
       {enabled("Best") && best && a && (
         <div className="bestChoice">
           <div>
@@ -372,10 +367,18 @@ export function Recommendations({
   );
 }
 import { describe } from "./coach";
+function week(date = "") {
+  const d = new Date(date.replaceAll(".", "-"));
+  if (!Number.isFinite(+d)) return "Unknown";
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
 function describeMove(fen: string, san: string) {
   return describe(new Chess(fen).move(san));
 }
+import { matches, type Link } from "./profiles";
 export function Collection({
+  account,
   page,
   games,
   save,
@@ -383,6 +386,7 @@ export function Collection({
   player,
   importGame,
 }: {
+  account?: Link;
   page: string;
   games: Game[];
   save: (g: Game[]) => void;
@@ -395,9 +399,25 @@ export function Collection({
     [sort, order] = useState("Recent"),
     [msg, note] = useState(""),
     [who, setWho] = useState(player);
-  const list = games
+  const [speed, setSpeed] = useState(""),
+    [result, byResult] = useState(""),
+    [min, setMin] = useState(0);
+  const scoped = useMemo(
+    () => (account ? games.filter((g) => matches(g, account)) : games),
+    [games, account],
+  );
+  const list = scoped
     .filter(
       (g) =>
+        (!speed || speed === g.speed) &&
+        (!result || result === g.result) &&
+        (!min ||
+          (!!g.accuracy &&
+            (account
+              ? g.accuracy[
+                  g.players?.[0]?.toLowerCase() === account.name ? 0 : 1
+                ]
+              : Math.max(...g.accuracy)) >= min)) &&
         (g.title + " " + g.date + " " + g.book + " " + g.speed)
           .toLowerCase()
           .includes(text.toLowerCase()) &&
@@ -406,9 +426,13 @@ export function Collection({
             ? g.star
             : filter === "Reviewed"
               ? g.checked
-              : filter === "Positions"
+              : filter === "Bookmarks"
                 ? g.marks?.length
-                : !g.checked)),
+                : filter === "Variations"
+                  ? g.lines?.length
+                  : filter === "Unreviewed"
+                    ? !g.s.length
+                    : !g.checked && g.s.length > 0)),
     )
     .sort((a, b) =>
       sort === "Player"
@@ -418,15 +442,15 @@ export function Collection({
           : (b.updated || 0) - (a.updated || 0),
     );
   const people = useMemo(
-    () => Array.from(new Set(games.flatMap((g) => g.players || []))),
-    [games],
+    () => Array.from(new Set(scoped.flatMap((g) => g.players || []))),
+    [scoped],
   );
   function patch(g: Game, x: Partial<Game>) {
     save(games.map((y) => (y === g ? { ...y, ...x } : y)));
   }
   const rows = useMemo(
     () =>
-      games.flatMap((g) => {
+      scoped.flatMap((g) => {
         if (!g.s.length) return [];
         const { moves, players } = identify(g.pgn);
         return (g.notes || []).flatMap((n, j) => {
@@ -437,11 +461,12 @@ export function Collection({
           return [{ ...n, g, j, k, a, attempt, m: moves[j] }];
         });
       }),
-    [games, who],
+    [scoped, who],
   );
   const puzzles = rows
     .filter(
       (x) =>
+        x.g.checked &&
         x.drop >= 10 &&
         x.a.confirmed &&
         x.a.depth >= 12 &&
@@ -480,6 +505,9 @@ export function Collection({
     <div className="collection">
       <div className="row">
         <h1>{page}</h1>
+        <small>
+          {account ? account.site + " · " + account.name : "All accounts"}
+        </small>
         {page === "Library" ? (
           <>
             <p style={{ flexBasis: "100%", margin: 0 }}>
@@ -571,6 +599,47 @@ export function Collection({
               value={text}
               onChange={(e) => query(e.target.value)}
             />
+            <button
+              aria-pressed={filter === "Reviewed"}
+              onClick={() =>
+                pick(filter === "Reviewed" ? "All games" : "Reviewed")
+              }
+            >
+              My Reviews
+            </button>
+            <select
+              aria-label="Time control"
+              value={speed}
+              onChange={(e) => setSpeed(e.target.value)}
+            >
+              <option value="">All speeds</option>
+              {[...new Set(scoped.map((g) => g.speed).filter(Boolean))].map(
+                (x) => (
+                  <option key={x}>{x}</option>
+                ),
+              )}
+            </select>
+            <select
+              aria-label="Result"
+              value={result}
+              onChange={(e) => byResult(e.target.value)}
+            >
+              <option value="">All results</option>
+              <option>1-0</option>
+              <option>0-1</option>
+              <option>1/2-1/2</option>
+            </select>
+            <select
+              aria-label="Minimum accuracy"
+              value={min}
+              onChange={(e) => setMin(+e.target.value)}
+            >
+              {[0, 50, 70, 80, 90].map((n) => (
+                <option key={n} value={n}>
+                  {n ? n + "%+ accuracy" : "Any accuracy"}
+                </option>
+              ))}
+            </select>
             <select
               aria-label="Filter"
               value={filter}
@@ -579,9 +648,11 @@ export function Collection({
               {[
                 "All games",
                 "Favorites",
-                "Positions",
+                "Bookmarks",
+                "Variations",
+                "Unreviewed",
                 "Reviewed",
-                "Incomplete",
+                "In progress",
               ].map((x) => (
                 <option key={x}>{x}</option>
               ))}
@@ -610,7 +681,7 @@ export function Collection({
                 </button>
                 <button onClick={() => select(g)}>{g.title}</button>
                 <small>
-                  {g.date} · {g.speed} ·{" "}
+                  {g.site || "PGN"} · {g.date} · {g.result} · {g.speed} ·{" "}
                   {g.checked
                     ? "Reviewed D" + g.depth
                     : g.s.length + " positions"}{" "}
@@ -618,6 +689,16 @@ export function Collection({
                 </small>
               </div>
               <div className="row">
+                {g.checked && (
+                  <small>
+                    White / Black ·{" "}
+                    {g.accuracy?.map((n) => n.toFixed(1) + "%").join(" / ")} ·{" "}
+                    {g.notes?.filter((x) => x.grade === "Mistake").length}{" "}
+                    mistakes ·{" "}
+                    {g.notes?.filter((x) => x.grade === "Blunder").length}{" "}
+                    blunders
+                  </small>
+                )}
                 {g.marks?.map((j) => (
                   <button key={j} onClick={() => select(g, j)}>
                     ◆ {j}
@@ -753,25 +834,28 @@ export function Collection({
             ))
           )}
           <div className="groups">
-            {["Phase", "Color", "Time control", "Opening"].map((title, i) => (
-              <article key={title}>
-                <h3>{title}</h3>
-                <small>Games · Accuracy · Losses of 10+ points</small>
-                {grouped(
-                  (x) =>
-                    [
-                      x.phase,
-                      x.k ? "Black" : "White",
-                      x.g.speed || "Unknown",
-                      x.g.book || "Other",
-                    ][i],
-                ).map((v) => (
-                  <p key={v.k}>
-                    <b>{v.k}</b>　{v.n} · {v.acc} · {v.errors}
-                  </p>
-                ))}
-              </article>
-            ))}
+            {["Phase", "Color", "Time control", "Opening", "Week starting"].map(
+              (title, i) => (
+                <article key={title}>
+                  <h3>{title}</h3>
+                  <small>Games · Accuracy · Losses of 10+ points</small>
+                  {grouped(
+                    (x) =>
+                      [
+                        x.phase,
+                        x.k ? "Black" : "White",
+                        x.g.speed || "Unknown",
+                        x.g.book || "Other",
+                        week(x.g.date),
+                      ][i],
+                  ).map((v) => (
+                    <p key={v.k}>
+                      <b>{v.k}</b>　{v.n} · {v.acc} · {v.errors}
+                    </p>
+                  ))}
+                </article>
+              ),
+            )}
           </div>
         </>
       )}

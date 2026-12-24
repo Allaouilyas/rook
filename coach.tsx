@@ -201,13 +201,9 @@ export function Coach({
 }
 
 // Reuse one worker as the user tries successive moves. Ignore superseded searches.
+import { createEngine } from "./search";
+const lab = createEngine(true);
 export function useLine(history: Move[], depth: number) {
-  const [out, put] = useState<{ key: string; score?: Score; error?: string }>({
-    key: "",
-  });
-  const engine = useRef<{
-    request: (moves: Move[], d: number, key: string) => void;
-  } | null>(null);
   const key = history.length
     ? history[0].before +
       " " +
@@ -215,125 +211,159 @@ export function useLine(history: Move[], depth: number) {
       " " +
       depth
     : "";
-  const active = !!key;
+  const [out, put] = useState<{
+    key: string;
+    score?: Score;
+    before?: Score;
+    error?: string;
+    preview?: boolean;
+  }>({ key: "" });
   useEffect(() => {
-    if (!active) return;
-    const w = new Worker("./stockfish-18-single.js");
-    let ready = false,
-      searching = false,
-      wanted = "",
-      running = "",
-      fen = "",
-      command = "",
-      limit = 0,
-      failed = false;
-    let last: Score | undefined;
-    const send = (s: string) => w.postMessage(s);
-    const fail = () => {
-      failed = true;
-      put({
-        key: wanted,
-        error: "Engine unavailable. Return to the game and try again.",
-      });
-    };
-    let timer = setTimeout(fail, 180000);
-    function start() {
-      if (!ready || searching || !command || failed) return;
-      running = wanted;
-      searching = true;
-      last = undefined;
-      clearTimeout(timer);
-      timer = setTimeout(fail, 180000);
-      send(command);
-      send("go depth " + limit);
-    }
-    w.onerror = fail;
-    w.onmessage = (e) => {
-      const line = String(e.data);
-      if (line.startsWith("uciok")) send("isready");
-      if (line.startsWith("readyok")) {
-        ready = true;
-        clearTimeout(timer);
-        start();
-      }
-      if (line.startsWith("bestmove")) {
-        clearTimeout(timer);
-        searching = false;
-        if (running !== wanted) start();
-        else if (last) put({ key: running, score: last });
-        else fail();
-        return;
-      }
-      if (!searching || running !== wanted) return;
-      const match = line.match(
-        /depth (\d+).* score (cp|mate) (-?\d+).* pv (.+)/,
-      );
-      if (match) {
-        const c = new Chess(fen),
-          n = Number(match[3]) * (c.turn() === "w" ? 1 : -1),
-          mate = match[2] === "mate" ? n : undefined;
-        try {
-          last = {
-            cp: mate ? Math.sign(n) * 10000 : n,
-            mate,
-            depth: +match[1],
-            line: match[4]
-              .trim()
-              .split(/\s+/)
-              .slice(0, 8)
-              .map((s) => c.move(s).san),
-          };
-          put({ key: running, score: last });
-        } catch {
-          /* wait for a complete variation */
-        }
-      }
-    };
-    engine.current = {
-      request(moves, d, k) {
-        wanted = k;
-        limit = d;
-        fen = moves.at(-1)!.after;
-        const pos = new Chess(moves[0].before);
-        for (const m of moves) pos.move(m.san);
-        command = pos.isGameOver()
-          ? ""
-          : "position fen " +
-            moves[0].before +
-            " moves " +
-            moves.map((m) => m.lan).join(" ");
-        if (!command)
+    if (!key) return;
+    const ctrl = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        for (const d of new Set([Math.min(depth, 8), depth])) {
+          const scores = await lab.search(
+            history,
+            d,
+            ctrl.signal,
+            () => {},
+            [],
+            -1,
+          );
+          if (ctrl.signal.aborted) return;
           put({
-            key: k,
-            score: {
-              cp: pos.isCheckmate() ? (pos.turn() === "w" ? -10000 : 10000) : 0,
-              mate: pos.isCheckmate() ? 0 : undefined,
-              line: [],
-              depth: d,
-            },
+            key,
+            score: scores.at(-1),
+            before: scores.at(-2),
+            preview: d < depth,
           });
-        if (failed) {
-          fail();
-          return;
         }
-        if (searching) send("stop");
-        else start();
-      },
-    };
-    send("uci");
+      } catch {
+        if (!ctrl.signal.aborted)
+          put({
+            key,
+            error: "Variation analysis interrupted. Try this move again.",
+          });
+      }
+    }, 160);
     return () => {
       clearTimeout(timer);
-      w.terminate();
-      engine.current = null;
+      ctrl.abort();
     };
-  }, [active]);
-  useEffect(() => {
-    if (key) engine.current?.request(history, depth, key);
   }, [key]);
   return out.key === key ? out : { key };
 }
 
+export function ideaLines(move: Move, score?: Score) {
+  const board = new Chess(move.after),
+    before = new Chess(move.before);
+  const enemy = board.turn();
+  type Mark = {
+    from: Square;
+    to: Square;
+    color: string;
+    kind: string;
+    weight: number;
+  };
+  const lines: Mark[] = [];
+  const threat = score?.line[0] && new Chess(move.after).move(score.line[0]);
+  if (threat && (threat.captured || threat.san.includes("#")))
+    lines.push({
+      from: threat.from,
+      to: threat.to,
+      kind: "Threat",
+      color: "#df423d",
+      weight: 15,
+    });
+  for (const piece of board.board().flat()) {
+    if (!piece || piece.square === move.to) continue;
+    const own = piece.color === move.color;
+    if (own && !board.isAttacked(piece.square, enemy)) continue;
+    for (const from of board.attackers(piece.square, move.color)) {
+      if (
+        from !== move.to &&
+        before.attackers(piece.square, move.color).includes(from)
+      )
+        continue;
+      if (
+        from === move.to &&
+        before.attackers(piece.square, move.color).includes(move.from)
+      )
+        continue;
+      lines.push({
+        from,
+        to: piece.square,
+        kind: own ? "Protects" : from === move.to ? "Attacks" : "Uncovers",
+        color: own ? "#308aec" : from === move.to ? "#ed9619" : "#aa5bcc",
+        weight: value[piece.type],
+      });
+    }
+  }
+  return lines.sort((a, b) => b.weight - a.weight).slice(0, 2);
+}
+function Ideas({
+  lines,
+  flip,
+}: {
+  lines: ReturnType<typeof ideaLines>;
+  flip: boolean;
+}) {
+  function xy(square: Square) {
+    const x = square.charCodeAt(0) - 96.5,
+      y = 8.5 - Number(square[1]);
+    return flip ? [8 - x, 8 - y] : [x, y];
+  }
+  return (
+    <svg
+      className="ideas"
+      viewBox="0 0 8 8"
+      aria-label={lines.map((l) => l.kind + " " + l.to).join(", ")}
+    >
+      {lines.map(({ from, to, color }, k) => {
+        const [x, y] = xy(from),
+          [a, b] = xy(to);
+        let u = x,
+          v = y;
+        if (Math.abs((a - x) * (b - y)) === 2) {
+          if (Math.abs(a - x) === 2) u = a;
+          else v = b;
+        }
+        const angle = Math.atan2(b - v, a - u),
+          dx = Math.cos(angle),
+          dy = Math.sin(angle);
+        return (
+          <g key={k} fill={color} opacity=".86">
+            <path
+              d={["M", x, y, "L", u, v, "L", a - 0.3 * dx, b - 0.3 * dy].join(
+                " ",
+              )}
+              stroke={color}
+              strokeWidth=".13"
+              strokeLinejoin="round"
+              fill="none"
+            />
+            <path
+              transform={
+                "translate(" +
+                a +
+                " " +
+                b +
+                ") rotate(" +
+                (angle * 180) / Math.PI +
+                ")"
+              }
+              d="M0 0L-.38 -.22V.22Z"
+            />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 export function Board({
+  ideas,
   fen,
   flip,
   last,
@@ -342,6 +372,7 @@ export function Board({
   badge,
   arrows,
 }: {
+  ideas?: ReturnType<typeof ideaLines>;
   arrows: boolean;
   fen: string;
   flip: boolean;
@@ -416,6 +447,7 @@ export function Board({
       </div>
       <div className="surface">
         <div className="board" ref={ref} />
+        {ideas?.length ? <Ideas lines={ideas} flip={flip} /> : null}
         {badge && last && (
           <i
             className={"stamp " + badge}
@@ -447,4 +479,3 @@ export function Board({
     </div>
   );
 }
-

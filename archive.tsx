@@ -1,3 +1,4 @@
+import { lichess, finished } from "./profiles";
 import { useRef, useState } from "react";
 import { get, set } from "idb-keyval";
 import { poolFor } from "./report";
@@ -19,9 +20,11 @@ function readGame(pgn: string) {
 type Item = ReturnType<typeof readGame>;
 export function Archive({
   name,
+  site = "Chess.com",
   open,
 }: {
   name: string;
+  site?: string;
   open: (pgn: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -36,10 +39,16 @@ export function Archive({
     [max, limit] = useState(40);
   const api =
     "https://api.chess.com/pub/player/" + encodeURIComponent(name) + "/games/";
-  const prefix = "rook-archive:" + location.pathname + ":" + name + ":";
+  const prefix =
+    "rook-archive:" +
+    location.pathname +
+    ":" +
+    (site === "Lichess" ? "li:" : "") +
+    name +
+    ":";
   function reset(items: Item[], title: string) {
     const standard = items.filter(
-      (g) => /^(standard|chess|normal)$/i.test(g.variant) && g.result !== "*",
+      (g) => /^(standard|chess|normal)$/i.test(g.variant) && finished(g.pgn),
     );
     fill(standard);
     query("");
@@ -56,9 +65,26 @@ export function Archive({
   async function browse(index: boolean) {
     if (!name || busy) return;
     wait(true);
-    note("Checking Chess.com…");
+    note("Checking " + site + "…");
     let chosen = month;
     try {
+      if (site === "Lichess") {
+        const start = Date.parse(chosen + "-01T00:00:00Z"),
+          end = new Date(start);
+        end.setUTCMonth(end.getUTCMonth() + 1);
+        const rows = (
+          await lichess(
+            name,
+            index ? 0 : start,
+            index ? Date.now() : end.getTime() - 1,
+            undefined,
+            index,
+          )
+        ).map(readGame);
+        reset(rows, index ? "Latest" : chosen);
+        if (!index) await set(prefix + chosen, rows);
+        return;
+      }
       if (index) {
         let dates: string[] = [];
         try {
@@ -139,7 +165,9 @@ export function Archive({
         <h2>Game archive</h2>
         {name ? (
           <>
-            <p>@{name} · Chess.com</p>
+            <p>
+              @{name} · {site}
+            </p>
             <div className="row">
               {months.length > 0 && (
                 <select

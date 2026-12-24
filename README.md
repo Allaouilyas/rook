@@ -1,4 +1,24 @@
-# Rook Chess Studio
+# Rook 2.0
+
+[Launch the personal studio](https://allaouilyas.github.io/rook/) · [Published project](https://github.com/Allaouilyas/rook)
+
+## Start a review
+
+Open Profiles in the header, pick Chess.com or Lichess, enter a public username and choose Add profile. Repeat for any other usernames. Choose the profile or All accounts to filter Library, Training and Progress. My Reviews shows completed reviews. Use Game archive with a selected profile to browse older games, or import a standard PGN with matching final result tag and movetext. Manual imports are for completed games only.
+
+### Automatic review
+
+Use the checkbox on each profile to opt in. Existing links migrate with monitoring off. Rook warms the local engine without submitting a position. A background check requests public finished games approximately once a minute while the page runs, with rechecks on wake, rate-limit cooldowns and exponential backoff. Pause monitoring stops new checks. Turning a specific profile off and on sets a new starting time. One tab owns the library in browsers with Web Locks. Additional tabs are temporary viewers until the first tab closes and they reload.
+
+Only eligible games ending after opt-in are queued. New arrivals wait during practice, variation work, tours and open dialogs. Rook reviews them one at a time. Review alerts are optional for the current session. Verify the status in Profiles before relying on automatic detection. Public APIs may be delayed, throttled or blocked, and browsers may suspend a hidden tab. Review latest game and manual PGN import remain available. Never use Rook to analyze an active game.
+
+The watcher uses Chess.com monthly end times and Lichess finished standard games with final statuses, last-move timestamps and PGNs. It rechecks a two-day overlap from the last successful poll. Lichess exports include a further day of start-time overlap. Very late publications, long correspondence games and games ending by timeout after a long gap can require manual import. See the [Chess.com public API](https://www.chess.com/news/view/published-data-api), [fair-play rules](https://www.chess.com/legal/fair-play) and [Lichess export documentation](https://lichess.org/api#tag/Games/operation/apiGamesUser).
+
+### Learn from a move
+
+Fresh full-game reviews at depth 12+ start with a provisional depth-8 pass. Deeper checks replace preliminary results. Explain expands the coaching text in Standard mode. Show idea draws up to two arrows when the position supports them. Orange indicates an attack, blue a defense, purple a discovered attack and red a possible capture or mating reply. Green remains the engine suggestion. The three-dot menu contains contextual Reply, Line, Retry and Try another actions. More opens selective deepening. Review filters and Next key step through selected decisions. Variations are evaluated in a separate single-thread worker, with provisional then deeper grades. A numeric comparison with the played move appears for a first alternative from the same position when both scores are finite non-mate evaluations.
+
+Tricky is an experimental secondary tag for a sound move when the engine confirms a substantial gap between the two strongest replies. It adds no extra count to the scorecard.
 
 Review completed standard chess games locally in a browser. Import a PGN or choose a public game. Open Game overview for scores, move counts and critical decisions. Move review follows the game using arrow keys, touch controls or the graph. Best shows the recommendation before the played move. Reply evaluates the resulting position. Use Line for continuations. Play legal moves on the board, save an interesting line or bookmark the position. Return to game leaves the original moves intact. Explore preferences for hints, explanation detail and board settings.
 
@@ -6,19 +26,19 @@ Review completed standard chess games locally in a browser. Import a PGN or choo
 
 Library is local to this browser profile, site and path. IndexedDB holds games, engine checkpoints, saved lines, bookmarks, attempts and preferences independently of the application cache. Wait for Saved before closing. Stop retains completed positions. Resume continues incomplete work. Reopening a completed game or importing the same game uses saved results. Deepen individual positions for closer checks.
 
-No manual file is required. Keep on device requests persistent origin storage where supported. The browser can decline. Private windows, clearing site data, or storage pressure may remove data. Use Library → Backup for an optional JSON copy of games and reviews, then Restore in another browser. Preferences are separate. Use one active tab for edits. Public usernames do not sync private reviews. Optional sync looks for the latest public game every ten minutes while open and can miss intervening games.
+No manual file is required. Keep on device requests persistent origin storage where supported. The browser can decline. Private windows, clearing site data, or storage pressure may remove data. Use Library → Backup for an optional JSON copy of games and reviews, then Restore in another browser. Preferences are separate. Use one active tab for edits. Public usernames do not sync private reviews. There is no remote login or cloud database in this build. Public profile names are unverified. Unlinking keeps saved games. No existing library is uploaded to GitHub. Backup contains the entire local game library even when filtered. Keep that file private.
 
 Training prioritizes due exercises with clear engine preferences at depth 12 or higher. Progress groups reviewed decisions by player. Suggestions and tactical explanations are heuristic. Book labels use matching prefixes from the Lichess CC0 opening dataset. Great and Brilliant require a checked alternative and a significant evaluation gap. See library.ts, engine.ts and report.tsx for the grading logic. No remote tablebase or proprietary rating model is used.
 
 ## Benchmark
 
-After building run node bench.mjs with Edge installed. One local single-thread run on 13 positions of the Opera Game at depth 10 took 12.58 seconds with baseline.ts and 5.13 seconds with search.ts. Both visited 95,992 nodes, agreed on all first moves and returned identical scores. A repeat took 3.32 seconds vs 5 milliseconds using cached scores. Saved scores took 3 milliseconds to reuse. Baseline ran first, so startup and warmup affect timing. This sample did not trigger extra tactical checks. It does not measure strength or predict full-game speed.
+After building run node bench.mjs with Edge installed. One local single-thread run on 13 positions of the Opera Game at depth 10 took 5.704 seconds with baseline.ts and 5.910 seconds with search.ts. Both visited 95,992 nodes, agreed on all first moves and returned identical scores. A repeat took 4.464 seconds vs 9 milliseconds using cached scores. Saved scores took 7 milliseconds to reuse. Baseline ran first, so startup and warmup affect timing. This sample did not trigger extra tactical checks. It does not measure strength or predict full-game speed.
 
 The coach describes checks, immediate attacks, material changes and short engine continuations using chess.js. These are observations about a particular search line, not proof that every continuation has the same outcome. Chess clocks and approximate time spent appear when the PGN supplies clock comments and a supported time control. Sound is synthesized locally after user interaction. The mute preference is stored on the device.
 
 ## Browsing older games
 
-Link a public Chess.com username, then open Game archive. Choose an available month or enter a month and click Load month. Search by opponent or date and filter by speed and result. Successfully fetched months are cached in IndexedDB for offline fallback. Unlinking clears the active profile but leaves local archives and games on this device. Clear site data to remove everything. When browser requests are unavailable, open a monthly PGN export in the same dialog. Multi-game files should contain a standard Event tag for each game. Only completed standard games are shown. Select a game to review it.
+Choose a public username under Profiles, then open Library → Game archive. Lichess supports manual month selection. Chess.com can also list months. Choose an available month or enter a month and click Load month. Search by opponent or date and filter by speed and result. Successfully fetched months are cached in IndexedDB for offline fallback. Unlinking clears the active profile but leaves local archives and games on this device. Clear site data to remove everything. When browser requests are unavailable, open a monthly PGN export in the same dialog. Multi-game files should contain a standard Event tag for each game. Only completed standard games are shown. Select a game to review it.
 
 ## Performance and practice
 
@@ -55,9 +75,11 @@ This serves dist at /rook/ and checks responsive layouts, interactive moves, che
 
 In Firefox and Edge also check the initial review, reload, network disconnection, move navigation, preferences and library persistence manually. Use a fresh profile for first-visit testing.
 
+For the complete integration run set CHECKS=1 before starting test.mjs. This adds provider fixtures, migration checks and tab isolation. Set one of EDGE=1, CHROME=1 or FIREFOX=1 in the shell. Install test browsers via npx playwright install chromium firefox for Chrome for Testing and Firefox. Run node fixtures.mjs separately with Edge installed for chess rules, move grades, rate limiting and month rollover. All tests use disposable browser profiles.
+
 ## Engine and storage
 
-React, TypeScript and Vite bundle the interface. Chessground displays positions and chess.js validates the PGN main line. Stockfish 18 runs locally in a dedicated worker. Depth 9 is a quick check. Use 14 or higher for review and 18 or 22 for difficult games. Deep searches can be slow. A 180-second timeout per command prevents indefinite stalls. Scores are from White’s perspective in pawns or moves to mate. M0 denotes checkmate.
+React, TypeScript and Vite bundle the interface. Chessground displays positions and chess.js validates the PGN main line. Stockfish 18 runs locally in a dedicated worker. Depth 9 is a quick check. Use 14 or higher for review and 18 or 22 for difficult games. Deep searches can be slow. A 300-second timeout per command prevents indefinite stalls. Scores are from White’s perspective in pawns or moves to mate. M0 denotes checkmate.
 
 GitHub Pages cannot directly configure COOP and COEP. On HTTPS or localhost a scoped service worker caches the shell and both full WASM engines (about 226 MB combined). Wait for Cached, then reload for cross-origin isolation. The first visit normally uses one thread. Isolated pages with SharedArrayBuffer use up to four threads, reserving a logical core where possible. A failed threaded search retries with one thread. Offline use depends on available browser storage. Clearing site data or eviction can remove the cache and IndexedDB history, preferences and results. Keep original PGNs. Other apps on the same origin may access browser storage.
 

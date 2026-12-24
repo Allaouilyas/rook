@@ -1,6 +1,7 @@
+import { checks } from "./checks.mjs";
 import assert from "node:assert/strict";
 import { Chess } from "chess.js";
-import { chromium } from "playwright";
+import { chromium, firefox } from "playwright";
 import fs from "node:fs";
 import http from "node:http";
 const server = http
@@ -25,12 +26,24 @@ const server = http
     fs.createReadStream(file).pipe(res);
   })
   .listen(0, "127.0.0.1");
-const browser = await chromium.launch(
-  process.env.EDGE ? { channel: "msedge" } : {},
+const browser = await (process.env.FIREFOX ? firefox : chromium).launch(
+  process.env.CHROME
+    ? { executablePath: chromium.executablePath() }
+    : process.env.EDGE
+      ? { channel: "msedge" }
+      : {},
 );
 const url =
   process.argv[2] || "http://127.0.0.1:" + server.address().port + "/rook/";
-const p = await browser.newPage({ hasTouch: true });
+const profile = process.env.EDGE
+  ? await chromium.launchPersistentContext("", {
+      channel: "msedge",
+      hasTouch: true,
+    })
+  : null;
+const p = profile
+  ? (profile.pages()[0] ?? (await profile.newPage()))
+  : await browser.newPage({ hasTouch: true });
 const errors = [];
 p.on("pageerror", (e) => {
   errors.push(e.message);
@@ -56,6 +69,9 @@ async function waitDone() {
   await btn("Reanalyze").waitFor({ timeout: 280000 });
 }
 try {
+  if (process.env.CHECKS) {
+    await checks(browser, url);
+  }
   await p.goto(url);
   await ready();
   for (const [width, height] of [
@@ -91,6 +107,9 @@ try {
     assert(layout[0] <= width + 1);
   }
   await p.setViewportSize({ width: 1366, height: 850 });
+  await click("Show idea");
+  await sel("svg.ideas path").first().waitFor({ state: "attached" });
+  await click("Hide idea");
   await click("Preferences");
   await p.getByLabel("Explanation").selectOption("Detailed");
   await click("Done");
@@ -119,6 +138,8 @@ try {
     .first()
     .waitFor();
   assert.equal(await sel(".captures b").first().innerText(), "+1");
+  await sel(".compare b").waitFor({ timeout: 90000 });
+  await snap("variation");
   await click("Game overview");
   await click("Move review");
   assert.equal(await sel(".sequence button").count(), 3);
@@ -180,12 +201,16 @@ try {
   );
   await click("Move review");
   assert.equal(await sel(".bestChoice").count(), 0);
+  await click("More actions");
+  await btn("Retry").waitFor();
+  await click("More actions");
   await click("Best");
   await click("Show on board");
   await sel(".surface svg.cg-shapes line").waitFor({ state: "attached" });
   await click("Return to game");
   await click("Next move");
   assert.equal(await sel(".bestChoice").count(), 0);
+  await p.getByText("More · Engine depth").click();
   await click("Deepen before");
   await waitDone();
   await click("Library");
@@ -204,6 +229,7 @@ try {
   await load(game);
   await waitDone();
   await click("Last");
+  await snap("review2");
   await sel(".insight")
     .filter({ hasText: /Checkmate/ })
     .waitFor();
@@ -232,6 +258,16 @@ try {
   }
   await click("Review");
   await ready();
+  await p.getByText(/Cached/).waitFor({ timeout: 150000 });
+  await p.evaluate(async () => {
+    const { scope } = await navigator.serviceWorker.ready;
+    const name = (await caches.keys()).find((k) =>
+      k.startsWith("rook:" + scope),
+    );
+    const cache = await caches.open(name);
+    if (!(await cache.delete(new URL("index.html", scope))))
+      throw Error("index missing");
+  });
   await p.reload();
   await ready();
   await p.getByText(/Cached/).waitFor({ timeout: 150000 });
@@ -266,6 +302,7 @@ try {
   await snap("failure");
   throw e;
 } finally {
+  await profile?.close();
   await browser.close();
   server.close();
 }
