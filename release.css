@@ -597,3 +597,58 @@
     min-width: 54px;
   }
 }
+
+.work header .picker:has(.nextCheck) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 3px 8px;
+  line-height: 1.1;
+}
+.work .picker .nextCheck {
+  font: 600 11px system-ui;
+  color: var(--green);
+  font-variant-numeric: tabular-nums;
+}
+.work .arrival {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 9px 10px;
+  border: 1px solid var(--green);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  flex-shrink: 0;
+  order: -12;
+  font-size: 13px;
+}
+.work .arrival > div {
+  flex: 1 1 155px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.work .arrival small {
+  display: block;
+  color: var(--green);
+  margin-top: 3px;
+  font-size: 12px;
+}
+.work .arrival button {
+  padding: 6px 9px;
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .work .picker .nextCheck {
+    font-size: 10px;
+  }
+  .work header .picker:has(.nextCheck) {
+    padding: 2px;
+  }
+  .work .arrival > div {
+    flex-basis: 100%;
+  }
+}

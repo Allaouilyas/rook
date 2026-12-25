@@ -73,6 +73,7 @@ export async function checks(browser, url) {
     await click("Show idea");
     await by("svg.ideas").waitFor();
     await click("Hide idea");
+    const original = await by(".surface").getAttribute("data-fen");
     await click("Profiles");
     async function add(site, name) {
       await p.getByLabel("Provider", { exact: true }).selectOption(site);
@@ -90,12 +91,17 @@ export async function checks(browser, url) {
       .waitFor();
     await click("All accounts");
     await click("Done");
-    await by(".player")
-      .getByText("Another", { exact: true })
-      .waitFor({ timeout: 160000 });
+    await btn("Later").waitFor();
+    assert.equal(await by(".surface").getAttribute("data-fen"), original);
+    await click("Later");
+    await by(".arrival").getByText("Review ready").waitFor({ timeout: 160000 });
+    assert.equal(await by(".surface").getAttribute("data-fen"), original);
+    await click("Review now");
     await btn("Reanalyze").waitFor({ timeout: 150000 });
+    await click("Later");
     await click("Library");
     await click("My Reviews");
+    await btn("Delete").nth(2).waitFor({ timeout: 150000 });
     assert.equal(await btn("Delete").count(), 3);
     assert(count > 0);
     await click("Profiles");

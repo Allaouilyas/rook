@@ -5,6 +5,7 @@ import {
   annotate,
   defaults,
   identify,
+  playedAt,
   restore,
   type Game,
   type Note,
@@ -452,7 +453,17 @@ export function Collection({
                   g.players?.[0]?.toLowerCase() === account.name ? 0 : 1
                 ]
               : Math.max(...g.accuracy)) >= min)) &&
-        (g.title + " " + g.date + " " + g.book + " " + g.speed)
+        (
+          g.title +
+          " " +
+          playedAt(g).text +
+          " " +
+          g.date +
+          " " +
+          g.book +
+          " " +
+          g.speed
+        )
           .toLowerCase()
           .includes(text.toLowerCase()) &&
         (filter === "All games" ||
@@ -472,7 +483,7 @@ export function Collection({
       sort === "Player"
         ? a.title.localeCompare(b.title)
         : sort === "Game date"
-          ? (b.date || "").localeCompare(a.date || "")
+          ? playedAt(b).sort.localeCompare(playedAt(a).sort)
           : (b.updated || 0) - (a.updated || 0),
     );
   const people = useMemo(
@@ -713,7 +724,8 @@ export function Collection({
                 </button>
                 <button onClick={() => select(g)}>{g.title}</button>
                 <small>
-                  {g.site || "PGN"} · {g.date} · {g.result} · {g.speed} ·{" "}
+                  {g.site || "PGN"} · {playedAt(g).text} · {g.result} ·{" "}
+                  {g.speed} ·{" "}
                   {g.checked
                     ? "Reviewed D" + g.depth
                     : g.s.length + " positions"}{" "}
@@ -834,12 +846,12 @@ export function Collection({
           <h2>Accuracy by game</h2>
           {games
             .filter((g) => g.checked)
-            .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
+            .sort((a, b) => playedAt(b).sort.localeCompare(playedAt(a).sort))
             .map((g) => {
               const r = completed.filter((x) => x.g === g);
               return r.length ? (
                 <button className="trend" key={g.id} onClick={() => select(g)}>
-                  {g.date} · {g.title}{" "}
+                  {playedAt(g).text} · {g.title}{" "}
                   <meter min={0} max={100} value={parseFloat(avg(r))} />{" "}
                   {avg(r)}
                 </button>

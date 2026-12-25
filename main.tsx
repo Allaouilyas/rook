@@ -98,7 +98,7 @@ import {
   keyOf,
   finished,
 } from "./profiles";
-import { useMonitor } from "./monitor";
+import { useMonitor, automatic } from "./monitor";
 import { search, version } from "./search";
 import "./workbench.css";
 import "./release.css";
@@ -673,7 +673,7 @@ function App({
     hide(false);
     setTour([]);
     save((old) => [
-      g,
+      { ...g, arrival: undefined, queued: undefined },
       ...old
         .filter((x) => x.id !== g.id)
         .map((x) => (x.id === game.id ? { ...x, at: i } : x)),
@@ -809,19 +809,23 @@ function App({
     }
   }
   const [alerts, setAlerts] = useState(false);
-  const [closed, closedDialog] = useState(0);
-  useEffect(() => {
-    const bump = () => closedDialog((x) => x + 1);
-    document.addEventListener("close", bump, true);
-    return () => document.removeEventListener("close", bump, true);
-  }, []);
-  const monitor = useMonitor(links, paused || !!saved?.spectator, (rows, p) => {
+  const {
+    status: monitor,
+    seconds,
+    check,
+  } = useMonitor(links, paused || !!saved?.spectator, (rows, p) => {
     const incoming: Game[] = [];
     for (const row of rows) {
       try {
+        if (games.some((g) => g.pgn === row)) continue;
         const g = make(row);
         if (!excluded.includes(g.id!) && matches(g, p))
-          incoming.push({ ...g, site: p.site, queued: keyOf(p) });
+          incoming.push({
+            ...g,
+            site: p.site,
+            arrival: "new",
+            queued: keyOf(p),
+          });
       } catch {}
     }
     if (incoming.length)
@@ -838,53 +842,191 @@ function App({
   const queued = games.find(
     (g) => g.queued && links.some((p) => p.auto && keyOf(p) === g.queued),
   );
+  const [background, describeJob] = useState("");
+  const pending = games.filter((g) => g.arrival === "new");
+  const found = pending[0];
+  const monitoring = links.some((p) => p.auto) && !saved?.spectator;
+  const checking = monitor.startsWith("Checking");
+  const healthy = monitor.startsWith("Waiting for finished");
+  const monitorLabel = paused
+    ? "Paused"
+    : checking
+      ? "Checking…"
+      : healthy
+        ? "Next check " + (seconds ?? 0) + "s"
+        : monitor.startsWith("Offline")
+          ? "Offline"
+          : seconds !== null
+            ? "Retry " + seconds + "s"
+            : "Connecting…";
   useEffect(() => {
-    if (
-      !queued ||
-      saved?.spectator ||
-      busy ||
-      paused ||
-      accounts ||
-      practice ||
-      variation ||
-      auto ||
-      tour.length ||
-      focus ||
-      prefs ||
-      document.querySelector("dialog[open]")
-    )
+    if (!queued || paused || saved?.spectator || busy) {
+      describeJob("");
       return;
-    const next = { ...queued, queued: undefined };
-    select(next);
-    turn(
-      next.players?.[1]?.toLowerCase() ===
-        links.find((p) => keyOf(p) === queued.queued)?.name.toLowerCase(),
-    );
-    show(true);
-    void review(next);
-  }, [
-    queued,
-    closed,
-    busy,
-    paused,
-    accounts,
-    practice,
-    variation,
-    auto,
-    tour.length,
-    focus,
-    prefs,
-    page,
-  ]);
+    }
+    const ctrl = new AbortController(),
+      list = parse(queued.pgn).moves;
+    const id = queued.id;
+    const update = (_: Game["s"], n: number, label: string) => {
+      if (!ctrl.signal.aborted) describeJob(label);
+    };
+    async function analyze() {
+      try {
+        describeJob("Preparing Stockfish");
+        let scores = queued!.s;
+        if (depth >= 12 && !scores.length) {
+          scores = await automatic.search(
+            list,
+            8,
+            ctrl.signal,
+            update,
+            [],
+            undefined,
+            false,
+            false,
+          );
+          if (ctrl.signal.aborted) return;
+          const preview = enrich(
+            {
+              ...queued!,
+              s: scores,
+              depth: 8,
+              engine: version,
+              checked: false,
+            },
+            list,
+          );
+          save((old) =>
+            old.map((g) =>
+              g.id === id && g.queued
+                ? {
+                    ...g,
+                    s: preview.s,
+                    notes: preview.notes,
+                    accuracy: preview.accuracy,
+                    depth: 8,
+                    engine: version,
+                  }
+                : g,
+            ),
+          );
+        }
+        scores = await automatic.search(
+          list,
+          depth,
+          ctrl.signal,
+          update,
+          scores,
+        );
+        if (ctrl.signal.aborted) return;
+        const result = enrich(
+          { ...queued!, s: scores, depth, engine: version, checked: true },
+          list,
+        );
+        save((old) =>
+          old.map((g) =>
+            g.id === id && g.queued
+              ? {
+                  ...g,
+                  s: result.s,
+                  notes: result.notes,
+                  accuracy: result.accuracy,
+                  depth,
+                  engine: version,
+                  checked: true,
+                  queued: undefined,
+                  updated: Date.now(),
+                }
+              : g,
+          ),
+        );
+        if (
+          alerts &&
+          document.hidden &&
+          "Notification" in window &&
+          Notification.permission === "granted"
+        )
+          try {
+            new Notification("Rook · Review ready", { body: queued!.title });
+          } catch {}
+      } catch {
+        if (!ctrl.signal.aborted) {
+          save((old) =>
+            old.map((g) => (g.id === id ? { ...g, queued: undefined } : g)),
+          );
+          notify("Background review interrupted. Resume from Library.");
+        }
+      }
+    }
+    void analyze();
+    return () => ctrl.abort();
+  }, [queued?.id, paused, busy > 0, depth]);
+  const prompt =
+    found && !saved?.spectator ? (
+      <div className="arrival">
+        <div>
+          <strong>
+            {pending.length > 1
+              ? pending.length + " games found"
+              : "Game found"}{" "}
+            · {found.title}
+          </strong>
+          <small role="status">
+            {found.checked
+              ? "Review ready"
+              : found.id === queued?.id && background
+                ? "Analyzing · " + background
+                : found.queued
+                  ? "Queued for analysis"
+                  : "Saved · analysis interrupted"}
+          </small>
+        </div>
+        <button
+          className="primary"
+          disabled={!!busy}
+          title={
+            busy ? "Finish or stop your current analysis first" : undefined
+          }
+          onClick={() => {
+            select(found);
+            if (!found.checked) {
+              show(true);
+              void review(found);
+            }
+          }}
+        >
+          Review now
+        </button>
+        <button
+          onClick={() => {
+            save((old) =>
+              old.map((g) =>
+                g.id === found.id ? { ...g, arrival: "later" } : g,
+              ),
+            );
+            notify("Saved to Library · Your current game is unchanged");
+          }}
+        >
+          Later
+        </button>
+      </div>
+    ) : null;
   useEffect(() => {
-    document.title = busy
-      ? "Rook · " + stage
-      : game.checked
-        ? "Rook · Review ready"
-        : monitor.startsWith("Waiting")
-          ? "Rook · Waiting for game"
-          : "Rook · Chess studio";
-  }, [busy, stage, game.checked, monitor]);
+    document.title = found
+      ? found.checked
+        ? "Rook · New review ready"
+        : "Rook · Game found"
+      : busy
+        ? "Rook · " + stage
+        : queued
+          ? "Rook · Analyzing game"
+          : monitoring
+            ? "Rook · " +
+              (checking ? "Checking" : paused ? "Paused" : "Monitoring")
+            : game.checked
+              ? "Rook · Review ready"
+              : "Rook · Chess studio";
+  }, [found, busy, stage, queued, monitoring, checking, paused, game.checked]);
   const status = busy
     ? "Stop"
     : !s.length
@@ -991,7 +1133,13 @@ function App({
           onClick={() => manage(true)}
         >
           <span>{active?.name || "Profiles"}</span>{" "}
-          {paused ? "Ⅱ" : links.some((p) => p.auto) ? "●" : "♙"}⌄
+          {monitoring ? (
+            <small className="nextCheck">
+              {queued && background ? "Analyzing…" : monitorLabel}
+            </small>
+          ) : (
+            "♙⌄"
+          )}
         </button>
         <button aria-label="Preferences" onClick={() => settings(true)}>
           ⚙
@@ -1028,7 +1176,12 @@ function App({
           choose={chooseId}
           pause={() => pause(!paused)}
           paused={paused}
-          status={monitor}
+          status={
+            monitor +
+            (seconds !== null ? " · Next check in " + seconds + "s" : "")
+          }
+          check={monitoring && !paused ? check : undefined}
+          checking={checking}
           latest={async (p) => {
             const row = await recent(p.site, p.name);
             if (!finished(row, p.name)) throw Error();
@@ -1089,6 +1242,7 @@ function App({
           load={async (name) => load(await recent("Chess.com", name))}
         />
       </div>
+      {page !== "Review" && prompt}
       {page !== "Review" ? (
         <Collection
           key={page + activeId}
@@ -1337,6 +1491,7 @@ function App({
               )}
             </div>
             <aside className={overview ? "overview" : "review"}>
+              {prompt}
               {!!busy && (
                 <Calculation
                   stage={stage}

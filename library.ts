@@ -57,6 +57,7 @@ export type Game = {
   site?: "Chess.com" | "Lichess";
   result?: string;
   queued?: string;
+  arrival?: "new" | "later";
   id?: string;
   at?: number;
   star?: boolean;
@@ -351,9 +352,36 @@ export function assess(
   memo.set(b, { a, prev, m, entry });
   return entry;
 }
+export function playedAt(g: { pgn: string; date?: string }) {
+  const get = (key: string) =>
+    g.pgn.match(new RegExp("^\\[" + key + ' "([^"]+)"\\]', "mi"))?.[1];
+  const date = get("UTCDate") || g.date || get("Date") || "";
+  const time =
+    get("UTCTime") ||
+    (/^(UTC|GMT)$/i.test(get("Timezone") || "") ? get("StartTime") : undefined);
+  if (!time || !/^\d{2}:\d{2}:\d{2}$/.test(time))
+    return { text: date, sort: date };
+  const stamp = new Date(date.replaceAll(".", "-") + "T" + time + "Z");
+  if (!Number.isFinite(+stamp)) return { text: date, sort: date };
+  const local =
+    stamp.toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    }) +
+    " · " +
+    stamp.toLocaleTimeString(undefined, {
+      hourCycle: "h23",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }) +
+    " local";
+  return { text: local, sort: date + " " + time };
+}
 export function sourceId(pgn: string) {
   const chess = pgn.match(
-    /\[Link "https:\/\/(?:www\.)?chess\.com\/game\/(live|daily)\/(\d+)/i,
+    /\[Link "https:\/\/(?:www\.)?chess\.com\/game\/(live|daily)\/([a-z0-9-]+)(?=["/?#])/i,
   );
   const li = pgn.match(/\[Site "https:\/\/lichess\.org\/([a-zA-Z0-9]{8})/i);
   return chess
@@ -419,6 +447,7 @@ export function restore(data: unknown): Game[] {
       {
         ...g,
         queued: undefined,
+        arrival: undefined,
         id,
         players,
         date,

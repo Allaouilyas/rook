@@ -1,3 +1,4 @@
+import { playedAt } from "./library";
 import { lichess, finished } from "./profiles";
 import { useRef, useState } from "react";
 import { get, set } from "idb-keyval";
@@ -289,7 +290,7 @@ export function Archive({
                   {g.white} vs {g.black}
                   <br />
                   <small>
-                    {g.date} {g.time} · {g.pool}
+                    {playedAt(g).text} · {g.pool}
                   </small>
                 </button>
               ))}

@@ -109,6 +109,22 @@ try {
       identify(draw).id !== identify(draw.replace("1234", "1235")).id,
       "separate rematch",
     );
+    const { playedAt, sourceId } = await import("/library.ts");
+    check(
+      sourceId(draw.replace("1234", "195b00-aa")) !==
+        sourceId(draw.replace("1234", "195c00-bb")),
+      "UUID collision",
+    );
+    const timed = { pgn: '[UTCDate "2026.12.25"]\n[UTCTime "01:40:00"]' };
+    check(
+      playedAt(timed).sort === "2026.12.25 01:40:00" &&
+        playedAt(timed).text.endsWith("local"),
+      "game start time",
+    );
+    check(
+      playedAt({ pgn: draw, date: "2026.12.25" }).text === "2026.12.25",
+      "unknown start time",
+    );
     const g = restore([{ pgn: draw, s: [], at: 90, queued: "x" }])[0];
     check(g.at === 2 && !g.checked && !g.queued, "safe restore");
     let failed = false;
@@ -140,6 +156,29 @@ try {
     };
     await completed(who, signal);
     check(urls.length === 2 && urls[0] !== urls[1], "month boundary");
+    const stamp = new Date(Date.now() - 2000).toISOString();
+    const exportGame =
+      '[Event "Live Chess"]\n[Timezone "UTC"]\n[EndDate "' +
+      stamp.slice(0, 10).replaceAll("-", ".") +
+      '"]\n[EndTime "' +
+      stamp.slice(11, 19) +
+      '"]\n' +
+      draw;
+    window.fetch = async (url) =>
+      url.endsWith("/pgn")
+        ? new Response(exportGame)
+        : Response.json({ games: [] });
+    check(
+      (
+        await completed(
+          { ...who, since: Date.now() - 60000 },
+          signal,
+          undefined,
+          true,
+        )
+      ).length === 1,
+      "delayed JSON fallback",
+    );
     let requests = 0;
     window.fetch = async () => {
       requests++;

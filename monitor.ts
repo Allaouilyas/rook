@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { completed, keyOf, type Link } from "./profiles";
 import { get, set as storeCursor } from "idb-keyval";
-import { prepare } from "./search";
+import { createEngine } from "./search";
+export const automatic = createEngine(false);
 
 export function useMonitor(
   links: Link[],
@@ -9,9 +10,18 @@ export function useMonitor(
   receive: (games: string[], p: Link) => void,
 ) {
   const [status, set] = useState("Monitoring off");
+  const manual = useRef<(() => void) | null>(null);
+  const [next, due] = useState(0),
+    [now, clock] = useState(Date.now);
+  useEffect(() => {
+    if (!next) return;
+    const timer = setInterval(() => clock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [next]);
   const receiver = useRef(receive);
   receiver.current = receive;
   useEffect(() => {
+    due(0);
     const active = links.filter((p) => p.auto);
     if (paused || !active.length) {
       set(paused ? "Monitoring paused" : "Monitoring off");
@@ -27,9 +37,10 @@ export function useMonitor(
       { count: number; until: number; error: string }
     >();
     let unlock = () => {};
-    async function tick() {
+    async function tick(extra = false) {
       if (signal.aborted || running) return;
       clearTimeout(timer);
+      due(0);
       if (!navigator.onLine) {
         set("Offline · waiting for connection");
         return;
@@ -37,6 +48,7 @@ export function useMonitor(
       running = true;
       last = Date.now();
       const failures: string[] = [];
+      let latest = 0;
       for (const p of active) {
         if (signal.aborted) return;
         try {
@@ -45,11 +57,16 @@ export function useMonitor(
             failures.push(backoff.error);
             continue;
           }
+          set("Checking " + p.site + " · " + p.name + "…");
           const marker = location.pathname + ":last-check:" + keyOf(p);
           const previous = await get<number>(marker).catch(() => undefined);
           const rows = await completed(
             { ...p, since: Math.max(p.since, (previous || 0) - 86400000 * 2) },
             signal,
+            (t) => {
+              latest = Math.max(t, latest);
+            },
+            extra,
           );
           if (signal.aborted) return;
           retries.delete(keyOf(p));
@@ -77,26 +94,39 @@ export function useMonitor(
         failures.length
           ? failures.join(" / ") + " · retrying, or import PGN"
           : "Waiting for finished games · checked " +
-              new Date().toLocaleTimeString(),
+              new Date().toLocaleTimeString() +
+              (latest
+                ? " · Latest finish reported " +
+                  new Date(latest).toLocaleString()
+                : " · No recent finishes reported"),
       );
-      timer = window.setTimeout(
-        tick,
-        active.some((p) => p.site === "Chess.com")
-          ? document.hidden
-            ? 30000
-            : 20000
-          : 60000,
+      const interval = active.some((p) => p.site === "Chess.com")
+        ? document.hidden
+          ? 20000
+          : 15000
+        : 60000;
+      const delay = Math.max(
+        interval,
+        Math.min(
+          ...active.map(
+            (p) => (retries.get(keyOf(p))?.until || 0) - Date.now(),
+          ),
+        ),
       );
+      clock(Date.now());
+      due(Date.now() + delay);
+      timer = window.setTimeout(tick, delay);
     }
     function wake() {
-      if (!document.hidden && Date.now() - last > 3000) void tick();
+      if (!document.hidden && Date.now() - last > 3000) void tick(true);
     }
     function online() {
       void tick();
     }
     async function lead() {
       if (signal.aborted) return;
-      prepare();
+      automatic.prepare();
+      manual.current = () => void tick(true);
       document.addEventListener("visibilitychange", wake);
       window.addEventListener("focus", wake);
       window.addEventListener("online", online);
@@ -114,6 +144,7 @@ export function useMonitor(
         });
     } else set("Use a browser with Web Locks for automatic review.");
     return () => {
+      manual.current = null;
       ctrl.abort();
       unlock();
       clearTimeout(timer);
@@ -122,5 +153,9 @@ export function useMonitor(
       window.removeEventListener("online", online);
     };
   }, [links, paused]);
-  return status;
+  return {
+    status,
+    seconds: next ? Math.max(0, Math.ceil((next - now) / 1000)) : null,
+    check: () => manual.current?.(),
+  };
 }

@@ -98,7 +98,13 @@ export async function lichess(
     .map((x) => x.trim())
     .filter((p) => finished(p, name));
 }
-export async function completed(p: Link, signal: AbortSignal) {
+const lastExport = new Map<string, number>();
+export async function completed(
+  p: Link,
+  signal: AbortSignal,
+  latest?: (time: number) => void,
+  extra = false,
+) {
   const now = Date.now(),
     since = p.since;
   if (p.site === "Lichess") {
@@ -124,6 +130,9 @@ export async function completed(p: Link, signal: AbortSignal) {
       .split(/\r?\n/)
       .filter((x) => x.trim())
       .map((x) => JSON.parse(x));
+    for (const g of entries)
+      if (Number.isFinite(g.lastMoveAt) && g.status !== "started")
+        latest?.(g.lastMoveAt);
     return entries
       .filter(
         (g) =>
@@ -162,6 +171,9 @@ export async function completed(p: Link, signal: AbortSignal) {
     );
     const body = await r.json();
     for (const g of body.games)
+      if (g.rules === "chess" && Number.isFinite(g.end_time))
+        latest?.(g.end_time * 1000);
+    for (const g of body.games)
       if (
         g.rules === "chess" &&
         Number.isFinite(g.end_time) &&
@@ -170,6 +182,45 @@ export async function completed(p: Link, signal: AbortSignal) {
         finished(g.pgn, p.name)
       )
         rows.push(g);
+
+    // A separate public export can update before the JSON archive. Only
+    // check on return or manual refresh, never bypass a provider cooldown.
+    if (
+      extra &&
+      !signal.aborted &&
+      month === new Date(now).toISOString().slice(0, 7).replace("-", "/") &&
+      now - (lastExport.get(keyOf(p)) || 0) > 60000
+    ) {
+      lastExport.set(keyOf(p), now);
+      try {
+        const response = await read(
+          "https://api.chess.com/pub/player/" +
+            encodeURIComponent(p.name) +
+            "/games/" +
+            month +
+            "/pgn",
+          signal,
+        );
+        const text = await response.text();
+        for (const pgn of text.split(/\r?\n(?=\[Event ")/)) {
+          const day = pgn.match(/^\[EndDate "(\d{4}\.\d{2}\.\d{2})"\]/m)?.[1];
+          const time = pgn.match(/^\[EndTime "(\d{2}:\d{2}:\d{2})"\]/m)?.[1];
+          if (!day || !time || !/^\[Timezone "UTC"\]/m.test(pgn)) continue;
+          const end = Date.parse(day.replaceAll(".", "-") + "T" + time + "Z");
+          if (
+            end >= since &&
+            end <= now &&
+            !rows.some((g) => g.end_time * 1000 === end) &&
+            finished(pgn, p.name)
+          ) {
+            latest?.(end);
+            rows.push({ pgn, end_time: end / 1000 });
+          }
+        }
+      } catch {
+        if (signal.aborted) throw Error("Cancelled");
+      }
+    }
     cursor.setUTCMonth(cursor.getUTCMonth() + 1);
   }
   return rows.sort((a, b) => a.end_time - b.end_time).map((g) => g.pgn);
@@ -182,6 +233,8 @@ export function Profiles({
   pause,
   paused,
   status,
+  check,
+  checking,
   latest,
   close,
 }: {
@@ -192,6 +245,8 @@ export function Profiles({
   pause: () => void;
   paused: boolean;
   status: string;
+  check?: () => void;
+  checking: boolean;
   latest: (x: Link) => Promise<void>;
   close: () => void;
 }) {
@@ -247,6 +302,11 @@ export function Profiles({
         <button className="primary">Add profile</button>
       </form>
       <p role="status">{error || status}</p>
+      {check && (
+        <button disabled={checking} onClick={check}>
+          {checking ? "Checking…" : "Check now"}
+        </button>
+      )}
       <div className="row">
         <button aria-pressed={!active} onClick={() => choose("")}>
           All accounts
