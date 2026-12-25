@@ -10,7 +10,7 @@ import {
   type Note,
   type Options,
 } from "./library";
-import { chance, label, type Score } from "./engine";
+import { accuracyOf, chance, label, type Score } from "./engine";
 export function Settings({
   value,
   onChange,
@@ -255,6 +255,8 @@ export function Graph({
   );
 }
 export function Recommendations({
+  children,
+  tone,
   controls,
   move,
   a,
@@ -264,6 +266,8 @@ export function Recommendations({
   explore,
   retry,
 }: {
+  children: React.ReactNode;
+  tone: string;
   controls?: React.ReactNode;
   move?: Move;
   a?: Score;
@@ -275,15 +279,80 @@ export function Recommendations({
 }) {
   const [view, choose] = useState("");
   const [extras, toggleExtras] = useState(false);
-  const enabled = (v: string) =>
-    mode === "Always visible" || (view === v && (v === "Best" || extras));
+  const enabled = (v: string) => view === v || view === "Analysis";
   const best = move && a?.line[0],
     reply = b?.line[0];
   const pick = (v: string) => choose(view === v ? "" : v);
   return (
-    <div className="recs">
+    <div className="recs" data-mode={mode}>
+      <div className="coachNote" data-grade={tone}>
+        {children}
+        {(best || reply) && (
+          <>
+            <button
+              className="toggleAnalysis"
+              aria-expanded={!!view}
+              onClick={() => choose(view ? "" : "Analysis")}
+            >
+              {view ? "▾ Hide analysis" : "▸ Analysis"}
+            </button>
+            {view && (
+              <div className="insideAnalysis">
+                {" "}
+                {enabled("Best") && best && a && (
+                  <div className="bestChoice">
+                    <div>
+                      <small>
+                        BEFORE {move.san} · {label(a)}
+                      </small>
+                      <b>{best}</b>
+                      <p>
+                        {best === move.san
+                          ? "You played the top choice."
+                          : describeMove(move.before, best)}
+                      </p>
+                      {detail !== "Concise" && (
+                        <p>{a.line.slice(0, 6).join(" ")}</p>
+                      )}
+                    </div>
+                    <button onClick={() => explore(true, a.line, true)}>
+                      Show on board
+                    </button>
+                  </div>
+                )}
+                {enabled("Best") && a?.second && (
+                  <button
+                    className="pv"
+                    onClick={() => explore(true, a.second!.line, false)}
+                  >
+                    Alternative · {label(a.second)} ·{" "}
+                    {a.second.line.slice(0, 5).join(" ")}
+                  </button>
+                )}
+                {enabled("Reply") && reply && b && (
+                  <button
+                    className="pv"
+                    onClick={() => explore(false, b.line, true)}
+                  >
+                    {move ? "After " + move.san : "Start"} · {reply} ·{" "}
+                    {label(b)}　↗
+                  </button>
+                )}
+                {enabled("Line") && reply && b && (
+                  <button
+                    className="pv"
+                    onClick={() => explore(false, b.line, false)}
+                  >
+                    From here · {b.line.join(" ")}　→
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
       <div className="actions">
-        {best && mode !== "Always visible" && (
+        {best && (
           <button aria-pressed={enabled("Best")} onClick={() => pick("Best")}>
             Best
           </button>
@@ -293,7 +362,10 @@ export function Recommendations({
           <button
             aria-label="More actions"
             aria-expanded={extras}
-            onClick={() => toggleExtras(!extras)}
+            onClick={() => {
+              toggleExtras(!extras);
+              if (extras && ["Line", "Reply"].includes(view)) choose("");
+            }}
           >
             •••
           </button>
@@ -301,7 +373,7 @@ export function Recommendations({
       </div>
       {extras && (
         <div className="actions extras">
-          {reply && mode !== "Always visible" && (
+          {reply && (
             <>
               <button
                 aria-pressed={enabled("Reply")}
@@ -324,44 +396,6 @@ export function Recommendations({
             </button>
           )}
         </div>
-      )}
-      {enabled("Best") && best && a && (
-        <div className="bestChoice">
-          <div>
-            <small>
-              BEFORE {move.san} · {label(a)}
-            </small>
-            <b>{best}</b>
-            <p>
-              {best === move.san
-                ? "You played the top choice."
-                : describeMove(move.before, best)}
-            </p>
-            {detail !== "Concise" && <p>{a.line.slice(0, 6).join(" ")}</p>}
-          </div>
-          <button onClick={() => explore(true, a.line, true)}>
-            Show on board
-          </button>
-        </div>
-      )}
-      {enabled("Best") && a?.second && (
-        <button
-          className="pv"
-          onClick={() => explore(true, a.second!.line, false)}
-        >
-          Alternative · {label(a.second)} ·{" "}
-          {a.second.line.slice(0, 5).join(" ")}
-        </button>
-      )}
-      {enabled("Reply") && reply && b && (
-        <button className="pv" onClick={() => explore(false, b.line, true)}>
-          {move ? "After " + move.san : "Start"} · {reply} · {label(b)}　↗
-        </button>
-      )}
-      {enabled("Line") && reply && b && (
-        <button className="pv" onClick={() => explore(false, b.line, false)}>
-          From here · {b.line.join(" ")}　→
-        </button>
       )}
     </div>
   );
@@ -477,9 +511,7 @@ export function Collection({
     .sort((a, b) => (a.attempt?.due || 0) - (b.attempt?.due || 0));
   const completed = rows.filter((x) => x.g.checked);
   const avg = (r: typeof rows) =>
-    r.length
-      ? (r.reduce((n, x) => n + x.accuracy, 0) / r.length).toFixed(1) + "%"
-      : "—";
+    accuracyOf(r) == null ? "—" : accuracyOf(r)!.toFixed(1) + "%";
   const grouped = (key: (x: (typeof rows)[number]) => string) =>
     Array.from(new Set(completed.map(key)))
       .map((k) => {
@@ -692,8 +724,10 @@ export function Collection({
                 {g.checked && (
                   <small>
                     White / Black ·{" "}
-                    {g.accuracy?.map((n) => n.toFixed(1) + "%").join(" / ")} ·{" "}
-                    {g.notes?.filter((x) => x.grade === "Mistake").length}{" "}
+                    {g.accuracy
+                      ?.map((n) => (n < 0 ? "—" : n.toFixed(1) + "%"))
+                      .join(" / ")}{" "}
+                    · {g.notes?.filter((x) => x.grade === "Mistake").length}{" "}
                     mistakes ·{" "}
                     {g.notes?.filter((x) => x.grade === "Blunder").length}{" "}
                     blunders

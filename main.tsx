@@ -52,7 +52,10 @@ function parse(pgn: string) {
 async function recent(site: string, name: string) {
   const user = encodeURIComponent(name.trim());
   async function read(url: string) {
-    const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    const r = await fetch(url, {
+      cache: "no-cache",
+      signal: AbortSignal.timeout(20000),
+    });
     if (!r.ok) throw Error(String(r.status));
     return r;
   }
@@ -381,7 +384,12 @@ function App({
         .catch(() => warn("Offline cache unavailable."));
   }, []);
 
-  type Branch = { root: number; path: Move[]; cursor: number };
+  type Branch = {
+    alternatives?: Move[][];
+    root: number;
+    path: Move[];
+    cursor: number;
+  };
   const [variation, branch] = useState<Branch | null>(null);
   const arrows =
     options.arrows &&
@@ -472,12 +480,55 @@ function App({
   }, [current, focus]);
   const currentFen = current?.after || moves[0].before;
   const balance = useMemo(() => material(currentFen), [currentFen]);
+  const [replay, setReplay] = useState<number | null>(null);
   const previous = useRef(current);
   useEffect(() => {
-    if (current && previous.current !== current && audio) sound(current);
+    if (
+      current &&
+      previous.current !== current &&
+      audio &&
+      (replay === null || replay === i)
+    )
+      sound(current);
     previous.current = current;
   }, [current, audio]);
+
+  function keyMoment(target: number) {
+    autoplay(false);
+    if (replay !== null) {
+      navigate(replay);
+      return;
+    }
+    if (
+      target <= i + 1 ||
+      variation ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      navigate(target);
+      return;
+    }
+    show(false);
+    setReplay(target);
+  }
+  useEffect(() => {
+    if (replay === null) return;
+    if (
+      page !== "Review" ||
+      summary ||
+      variation ||
+      focus ||
+      practice ||
+      auto ||
+      i >= replay
+    ) {
+      setReplay(null);
+      return;
+    }
+    const timer = setTimeout(() => setPosition(i + 1), 165);
+    return () => clearTimeout(timer);
+  }, [replay, i, page, summary, variation, focus, practice, auto]);
   function jump(index: number) {
+    setReplay(null);
     branch(null);
     setPosition(index);
   }
@@ -486,10 +537,19 @@ function App({
     show(false);
   }
   function play(move: Move) {
+    if (variation && variation.path[variation.cursor]?.lan === move.lan) {
+      autoplay(false);
+      step(1);
+      return;
+    }
     autoplay(false);
     show(false);
     branch({
       root: variation?.root ?? i,
+      alternatives:
+        variation && variation.cursor < variation.path.length
+          ? [variation.path, ...(variation.alternatives || [])].slice(0, 16)
+          : variation?.alternatives,
       path: [...path, move],
       cursor: path.length + 1,
     });
@@ -1087,18 +1147,22 @@ function App({
               {player(!flip)}
 
               <Board
+                animateStep={replay !== null}
                 fen={currentFen}
                 last={current}
                 flip={flip}
                 score={focus ? undefined : evaluation}
                 ideas={showIdeas ? idea : undefined}
-                arrows={arrows && !showIdeas}
+                arrows={
+                  arrows && !showIdeas && (replay === null || i === replay)
+                }
                 play={play}
                 badge={
                   focus
                     ? ""
                     : variation
-                      ? attempted?.grade || ""
+                      ? attempted?.grade ||
+                        (!path.length ? verdict(variation.root - 1) : "")
                       : verdict(i - 1)
                 }
               />
@@ -1145,7 +1209,9 @@ function App({
                   ⇅
                 </button>
                 <button
-                  onClick={() => navigate(0)}
+                  onClick={() =>
+                    variation ? step(-variation.path.length) : navigate(0)
+                  }
                   aria-label="First"
                   title="First"
                 >
@@ -1174,7 +1240,11 @@ function App({
                   →
                 </button>
                 <button
-                  onClick={() => navigate(moves.length)}
+                  onClick={() =>
+                    variation
+                      ? step(variation.path.length)
+                      : navigate(moves.length)
+                  }
                   aria-label="Last"
                   title="Last"
                 >
@@ -1249,7 +1319,13 @@ function App({
                   >
                     Redo
                   </button>
-                  <button className="primary" onClick={() => branch(null)}>
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      autoplay(false);
+                      branch(null);
+                    }}
+                  >
                     Return to game
                   </button>
                 </nav>
@@ -1345,7 +1421,7 @@ function App({
                       disabled={!selected.length}
                       onClick={() => {
                         setTour(selected);
-                        navigate(selected[0]);
+                        keyMoment(selected[0]);
                       }}
                     >
                       Review {selected.length}
@@ -1379,7 +1455,7 @@ function App({
                   <button onClick={() => show(false)}>Follow moves</button>
                 </article>
               ) : variation && !overview ? (
-                <article className="lab">
+                <article className="lab" data-grade={attempted?.grade}>
                   <small>
                     VARIATION · FROM POSITION {variation.root}{" "}
                     {s[variation.root] ? " · " + label(s[variation.root]) : ""}
@@ -1423,6 +1499,34 @@ function App({
                       </button>
                     ))}
                   </div>
+                  {(variation.alternatives?.length ?? 0) > 0 && (
+                    <details className="otherLines">
+                      <summary>
+                        Other lines · {variation.alternatives!.length}
+                      </summary>
+                      {variation.alternatives!.map((line, j) => (
+                        <button
+                          key={j}
+                          onClick={() => {
+                            autoplay(false);
+                            branch({
+                              ...variation,
+                              path: line,
+                              cursor: line.length,
+                              alternatives: [
+                                variation.path,
+                                ...variation.alternatives!.filter(
+                                  (_, k) => k !== j,
+                                ),
+                              ],
+                            });
+                          }}
+                        >
+                          {line.map((m) => m.san).join(" ")}
+                        </button>
+                      ))}
+                    </details>
+                  )}
                   {path.length > 0 && (
                     <Coach
                       move={path.at(-1)!}
@@ -1513,7 +1617,7 @@ function App({
                       .sort((a, b) => b.drop - a.drop)
                       .slice(0, 4)
                       .map((x) => (
-                        <button key={x.k} onClick={() => navigate(x.k + 1)}>
+                        <button key={x.k} onClick={() => keyMoment(x.k + 1)}>
                           {moves[x.k].before.split(" ")[5]}
                           {moves[x.k].color === "w" ? ". " : "… "}
                           {moves[x.k].san} {x.grade}
@@ -1531,7 +1635,7 @@ function App({
                     verdict={verdict}
                     select={(list) => {
                       setTour(list);
-                      jump(list[0]);
+                      keyMoment(list[0]);
                       show(false);
                     }}
                   />
@@ -1555,15 +1659,72 @@ function App({
                         {tour.length}
                       </small>
                       <button
-                        onClick={() => jump(tour.find((x) => x > i) ?? tour[0])}
+                        onClick={() =>
+                          keyMoment(tour.find((x) => x > i) ?? tour[0])
+                        }
                       >
                         Next →
                       </button>
-                      <button onClick={() => setTour([])}>Exit</button>
+                      <button
+                        onClick={() => {
+                          setReplay(null);
+                          setTour([]);
+                        }}
+                      >
+                        Exit
+                      </button>
                     </nav>
                   )}
                   <article className="explain">
-                    <div className="coachNote">
+                    <Recommendations
+                      tone={verdict(i - 1)}
+                      controls={
+                        <>
+                          {a && b && m && options.detail !== "Detailed" && (
+                            <button onClick={() => expandCoach(!more)}>
+                              {more ? "Less" : "Explain"}
+                            </button>
+                          )}
+                          {ideaButton}
+                          {selected.length > 0 ? (
+                            <button
+                              className="advance"
+                              aria-label="Next key moment"
+                              onClick={() =>
+                                keyMoment(
+                                  selected.find((j) => j > i) ?? selected[0],
+                                )
+                              }
+                            >
+                              {replay !== null ? "Skip ›" : "Next key ›"}
+                            </button>
+                          ) : (
+                            i < moves.length && (
+                              <button
+                                className="advance"
+                                onClick={() => navigate(i + 1)}
+                              >
+                                Next ›
+                              </button>
+                            )
+                          )}
+                        </>
+                      }
+                      key={
+                        options.mode !== "Persistent"
+                          ? game.id + "-" + i
+                          : options.mode
+                      }
+                      move={m}
+                      a={a}
+                      b={b}
+                      detail={options.detail}
+                      mode={options.mode}
+                      retry={() => train(true)}
+                      explore={(before, line, preview) =>
+                        explore(i - (before ? 1 : 0), line, preview)
+                      }
+                    >
                       <small>
                         {m?.color === "b" ? "BLACK" : "WHITE"} · {i} /{" "}
                         {moves.length}　·　{result}
@@ -1622,55 +1783,7 @@ function App({
                           {idea.map((l) => l.kind + " " + l.to).join(" · ")}
                         </small>
                       )}
-                    </div>
-                    <Recommendations
-                      controls={
-                        <>
-                          {a && b && m && options.detail !== "Detailed" && (
-                            <button onClick={() => expandCoach(!more)}>
-                              {more ? "Less" : "Explain"}
-                            </button>
-                          )}
-                          {ideaButton}
-                          {selected.length > 0 ? (
-                            <button
-                              className="advance"
-                              aria-label="Next key moment"
-                              onClick={() =>
-                                navigate(
-                                  selected.find((j) => j > i) ?? selected[0],
-                                )
-                              }
-                            >
-                              Next key ›
-                            </button>
-                          ) : (
-                            i < moves.length && (
-                              <button
-                                className="advance"
-                                onClick={() => navigate(i + 1)}
-                              >
-                                Next ›
-                              </button>
-                            )
-                          )}
-                        </>
-                      }
-                      key={
-                        options.mode === "On demand"
-                          ? game.id + "-" + i
-                          : options.mode
-                      }
-                      move={m}
-                      a={a}
-                      b={b}
-                      detail={options.detail}
-                      mode={options.mode}
-                      retry={() => train(true)}
-                      explore={(before, line, preview) =>
-                        explore(i - (before ? 1 : 0), line, preview)
-                      }
-                    />
+                    </Recommendations>
                     {a && (
                       <details>
                         <summary>More · Engine depth</summary>

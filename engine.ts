@@ -52,3 +52,30 @@ export function grade(m: Move, a: Score, b: Score) {
               ? "Mistake"
               : "Blunder";
 }
+
+export function loss(m: Move, a: Score, b: Score) {
+  return m.san === a.line[0]
+    ? 0
+    : Math.max(0, (m.color === "w" ? 1 : -1) * (chance(a.cp) - chance(b.cp)));
+}
+export function moveAccuracy(drop: number) {
+  return 100 * Math.exp(-drop / 18);
+}
+// Combine typical errors with their severity, excluding positions with no choice.
+export function accuracyOf(
+  rows: readonly { accuracy: number; confidence: string }[],
+) {
+  let sum = 0,
+    squares = 0,
+    count = 0;
+  for (const row of rows) {
+    if (row.confidence === "Forced") continue;
+    const error = 100 - row.accuracy;
+    sum += error;
+    squares += error * error;
+    count++;
+  }
+  return count
+    ? Math.max(0, 100 - (sum / count + Math.sqrt(squares / count)) / 2)
+    : undefined;
+}

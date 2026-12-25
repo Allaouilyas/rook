@@ -1,5 +1,13 @@
 import { Chess, type Move, type Square } from "chess.js";
-import { grade, label, chance, type Score } from "./engine";
+import {
+  accuracyOf,
+  loss,
+  moveAccuracy,
+  grade,
+  label,
+  chance,
+  type Score,
+} from "./engine";
 import { describe } from "./coach";
 import { uncertain } from "./search";
 import tsv from "./openings.tsv?raw";
@@ -207,7 +215,7 @@ export function assess(
   if (hit && hit.m === m && hit.a === a && hit.prev === prev) return hit.entry;
   const sign = m.color === "w" ? 1 : -1,
     best = a.line[0] === m.san;
-  const drop = best ? 0 : Math.max(0, sign * (chance(a.cp) - chance(b.cp)));
+  const drop = loss(m, a, b);
   const gap = a.second ? sign * (chance(a.cp) - chance(a.second.cp)) : 0;
   const diff =
     prev && moves[j - 1].san !== prev.line[0]
@@ -335,7 +343,7 @@ export function assess(
     text,
     reason: reason.trim(),
     confidence,
-    accuracy: 100 * Math.exp(-drop / 18),
+    accuracy: moveAccuracy(drop),
     phase,
     drop,
     theme,
@@ -380,9 +388,7 @@ export function enrich(g: Game, moves: Move[], book = opening(moves)) {
   const notes = g.s.slice(1).map((_, j) => assess(moves, g.s, j, book.count));
   const accuracy = ["w", "b"].map((color) => {
     const group = notes.filter((_, j) => moves[j].color === color);
-    return group.length
-      ? group.reduce((n, x) => n + x.accuracy, 0) / group.length
-      : 0;
+    return accuracyOf(group) ?? -1;
   });
   return { ...g, notes, accuracy, book: book.name };
 }

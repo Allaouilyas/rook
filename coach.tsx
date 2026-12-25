@@ -218,8 +218,10 @@ export function useLine(history: Move[], depth: number) {
     error?: string;
     preview?: boolean;
   }>({ key: "" });
+  const recent = useRef(new Map<string, typeof out>());
   useEffect(() => {
-    if (!key) return;
+    if (!key || (recent.current.has(key) && !recent.current.get(key)?.preview))
+      return;
     const ctrl = new AbortController();
     const timer = setTimeout(async () => {
       try {
@@ -233,12 +235,16 @@ export function useLine(history: Move[], depth: number) {
             -1,
           );
           if (ctrl.signal.aborted) return;
-          put({
+          const result = {
             key,
             score: scores.at(-1),
             before: scores.at(-2),
             preview: d < depth,
-          });
+          };
+          recent.current.set(key, result);
+          if (recent.current.size > 96)
+            recent.current.delete(recent.current.keys().next().value!);
+          put(result);
         }
       } catch {
         if (!ctrl.signal.aborted)
@@ -253,7 +259,7 @@ export function useLine(history: Move[], depth: number) {
       ctrl.abort();
     };
   }, [key]);
-  return out.key === key ? out : { key };
+  return recent.current.get(key) ?? (out.key === key ? out : { key });
 }
 
 export function ideaLines(move: Move, score?: Score) {
@@ -363,6 +369,7 @@ function Ideas({
   );
 }
 export function Board({
+  animateStep,
   ideas,
   fen,
   flip,
@@ -372,6 +379,7 @@ export function Board({
   badge,
   arrows,
 }: {
+  animateStep?: boolean;
   ideas?: ReturnType<typeof ideaLines>;
   arrows: boolean;
   fen: string;
@@ -392,8 +400,13 @@ export function Board({
       dests: Dests = new Map();
     for (const m of c.moves({ verbose: true }))
       dests.set(m.from, [...(dests.get(m.from) || []), m.to]);
+    const animate =
+      animateStep &&
+      last &&
+      api.current?.getFen() === last.before.split(" ")[0];
     const cg = Chessground(ref.current!, {
-      fen,
+      fen: animate ? last.before : fen,
+      animation: { enabled: true, duration: 120 },
       orientation: flip ? "black" : "white",
       turnColor: color,
       check: c.inCheck() ? color : false,
@@ -420,6 +433,12 @@ export function Board({
         },
       },
     });
+    if (animate)
+      cg.set({
+        fen,
+        lastMove: [last.from, last.to],
+        check: c.inCheck() ? color : false,
+      });
     api.current = cg;
     return () => cg.destroy();
   }, [fen, flip, reset, last]);
@@ -445,7 +464,7 @@ export function Board({
           {score ? label(score) : "–"}
         </b>
       </div>
-      <div className="surface">
+      <div className="surface" data-grade={badge} data-fen={fen}>
         <div className="board" ref={ref} />
         {ideas?.length ? <Ideas lines={ideas} flip={flip} /> : null}
         {badge && last && (

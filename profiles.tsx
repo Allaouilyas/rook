@@ -50,6 +50,7 @@ async function read(url: string, signal?: AbortSignal, json = false) {
   if (Date.now() < (hold.get(host) || 0))
     throw Error("Provider is cooling down");
   const r = await fetch(url, {
+    cache: "no-cache",
     headers: { Accept: json ? "application/x-ndjson" : "*/*" },
     signal: AbortSignal.any([
       AbortSignal.timeout(30000),

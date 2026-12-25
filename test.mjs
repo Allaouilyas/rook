@@ -140,6 +140,33 @@ try {
   assert.equal(await sel(".captures b").first().innerText(), "+1");
   await sel(".compare b").waitFor({ timeout: 90000 });
   await snap("variation");
+  const fen = () => sel(".surface").getAttribute("data-fen");
+  const fork = await fen();
+  await click("Undo");
+  assert.notEqual(await fen(), fork);
+  await click("Redo");
+  assert.equal(await fen(), fork);
+  await click("First");
+  await sq(5, 2);
+  await sq(5, 4);
+  assert.equal(await sel(".sequence button").count(), 3);
+  await click("Last");
+  assert.equal(await fen(), fork);
+  await click("Undo");
+  await sq(7, 1);
+  await sq(6, 3);
+  await sel(".sequence").getByText("Nf3").waitFor();
+  assert.notEqual(await fen(), fork);
+  const alternative = await fen();
+  await sel(".otherLines summary").click();
+  await sel(".otherLines button").click();
+  assert.equal(await fen(), fork);
+  assert.equal(await sel(".compare b").count(), 1);
+  await sel(".otherLines button").click();
+  assert.equal(await fen(), alternative);
+  await click("Undo");
+  await click("Redo");
+  await sel(".compare b").waitFor({ timeout: 90000 });
   await click("Game overview");
   await click("Move review");
   assert.equal(await sel(".sequence button").count(), 3);
@@ -204,6 +231,47 @@ try {
   await click("More actions");
   await btn("Retry").waitFor();
   await click("More actions");
+  await click("Preferences");
+  await p
+    .getByLabel("Recommendations", { exact: false })
+    .first()
+    .selectOption("Always visible");
+  await click("Done");
+  const stable = await sel(".surface").boundingBox();
+  await sel(".surface svg.cg-shapes line")
+    .first()
+    .waitFor({ state: "attached" });
+  assert.equal(await sel(".insideAnalysis").count(), 0);
+  await sel(".toggleAnalysis").click();
+  await sel(".insideAnalysis .bestChoice").waitFor();
+  assert.deepEqual(await sel(".surface").boundingBox(), stable);
+  await sel(".toggleAnalysis").click();
+  await snap("compact");
+  if (await btn("Next key moment").count()) {
+    await click("Next key moment");
+    if (await sel(".advance").filter({ hasText: "Skip" }).count()) {
+      await p.waitForFunction(
+        () => document.querySelector(".surface").dataset.fen.split(" ")[5] >= 2,
+      );
+      await click("Next key moment");
+    }
+    await click("First");
+    await click("Next move");
+  }
+  const position = async () =>
+    p.evaluate(() => [
+      document.querySelector(".surface").dataset.fen,
+      document.querySelector(".surface").dataset.grade,
+      document.querySelector(".coachNote").dataset.grade,
+      document.querySelector(".meter b").innerText,
+      document.querySelector(".coachNote em").innerText,
+    ]);
+  const pos = await position();
+  assert.equal(pos[1], pos[2]);
+  assert.equal(pos[3], pos[4]);
+  await click("Next move");
+  await click("Previous move");
+  assert.deepEqual(await position(), pos);
   await click("Best");
   await click("Show on board");
   await sel(".surface svg.cg-shapes line").waitFor({ state: "attached" });
@@ -218,6 +286,26 @@ try {
   await click("Backup");
   const file = await (await download).path();
   const backup = JSON.parse(fs.readFileSync(file));
+  const old = [0, 1].map((k) => {
+    const rows = backup.games[0].s
+      .slice(1)
+      .map((b, j) => {
+        const a = backup.games[0].s[j],
+          chance = (c) => 100 / (1 + Math.exp(-c / 280)),
+          c = new Chess();
+        c.loadPgn(backup.games[0].pgn);
+        return a.line[0] === c.history()[j]
+          ? 100
+          : 100 *
+              Math.exp(
+                -Math.max(0, (j % 2 ? -1 : 1) * (chance(a.cp) - chance(b.cp))) /
+                  18,
+              );
+      })
+      .filter((_, j) => j % 2 === k);
+    return rows.reduce((a, b) => a + b, 0) / rows.length;
+  });
+  console.log("Same position comparison", old, backup.games[0].accuracy);
   assert(backup.games[0].marks.length && backup.games[0].lines.length);
   assert(backup.games[0].s[1].second);
   const ann = p.waitForEvent("download");

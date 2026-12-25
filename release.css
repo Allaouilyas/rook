@@ -104,10 +104,9 @@
     max-width: min(100%, calc(100dvh - 70px));
   }
   .work main {
-    grid-template-columns: minmax(
-        0,
-        min(var(--size), max(52%, calc(100dvh - 130px)))
-      ) minmax(345px, 1fr);
+    grid-template-columns:
+      minmax(0, min(var(--size), max(52%, calc(100dvh - 130px))))
+      minmax(345px, 1fr);
     gap: 8px 18px;
   }
   .work aside article.explain {
@@ -457,4 +456,102 @@
 }
 .work .timeline .transport button {
   font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 861px) {
+  .work main {
+    grid-template-columns:
+      minmax(0, min(var(--size), calc(100dvh - 136px)))
+      minmax(345px, clamp(390px, 34vw, 550px));
+    justify-content: center;
+    gap: 6px clamp(12px, 1.6vw, 28px);
+  }
+  .work.full main {
+    grid-template-columns:
+      minmax(0, min(var(--size), calc(100dvh - 70px)))
+      minmax(345px, clamp(390px, 34vw, 550px));
+  }
+  .work aside.review {
+    padding: 10px;
+    scrollbar-gutter: stable;
+  }
+  .work .coachNote {
+    min-height: 110px;
+  }
+}
+.work [data-grade="Blunder"] {
+  --accent: #e33532;
+}
+.work [data-grade="Mistake"] {
+  --accent: #f07321;
+}
+.work [data-grade="Miss"] {
+  --accent: #dc455d;
+}
+.work [data-grade="Inaccuracy"] {
+  --accent: #dca20c;
+}
+.work [data-grade="Book"] {
+  --accent: #ac805a;
+}
+.work [data-grade="Great"] {
+  --accent: #3792de;
+}
+.work [data-grade="Brilliant"] {
+  --accent: #0aa6ac;
+}
+.work :is([data-grade="Best"], [data-grade="Excellent"], [data-grade="Good"]) {
+  --accent: #58a233;
+}
+.work .surface[data-grade]:not([data-grade=""]) cg-board square.last-move {
+  background: color-mix(in srgb, var(--accent, #c2b329) 54%, transparent);
+  box-shadow: inset 0 0 0 2px
+    color-mix(in srgb, var(--accent, #c2b329) 75%, transparent);
+}
+.work .coachNote[data-grade] {
+  background: color-mix(in srgb, var(--accent, transparent) 13%, #f8f7f1);
+  border-left: 4px solid var(--accent, transparent);
+  padding: 9px 12px;
+}
+.work .lab[data-grade] {
+  border-left: 4px solid var(--accent, transparent);
+  background: color-mix(in srgb, var(--accent, transparent) 12%, var(--button));
+}
+.work .explain .coachNote button.toggleAnalysis {
+  background: transparent;
+  color: #39563f;
+  min-height: 26px;
+  padding: 3px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+.work .insideAnalysis {
+  max-height: clamp(120px, 23vh, 210px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 5px;
+}
+.work .insideAnalysis .pv {
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.work .explain .insideAnalysis .bestChoice {
+  padding: 6px 8px;
+}
+.work .explain .actions button {
+  min-width: 0;
+  font-size: 12px;
+  padding-inline: 3px;
+}
+@media (max-width: 400px) {
+  .work .explain .actions {
+    flex-wrap: wrap;
+  }
+  .work .explain .actions button {
+    min-width: 54px;
+  }
 }

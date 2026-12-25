@@ -113,6 +113,33 @@ export async function checks(browser, url) {
         .then((x) => x.includes("Sample")),
       true,
     );
+    await click("Previous move");
+    const grade = () =>
+      p.evaluate(() => {
+        const board = document.querySelector(".surface"),
+          box = document.querySelector(".coachNote");
+        return [
+          board.dataset.grade,
+          box.dataset.grade,
+          getComputedStyle(board.querySelector("square.last-move"))
+            .backgroundColor,
+          getComputedStyle(box).backgroundColor,
+          document.querySelector(".meter b").innerText,
+          box.querySelector("em").innerText,
+        ];
+      });
+    const before = await grade();
+    console.log("Fool's mate", before);
+    assert.equal(before[0], "Blunder");
+    assert.equal(before[1], before[0]);
+    assert.equal(before[4], before[5]);
+    await click("Next move");
+    const mate = await grade();
+    assert.notEqual(mate[2], before[2]);
+    assert.notEqual(mate[3], before[3]);
+    await p.keyboard.press("ArrowLeft");
+    assert.deepEqual(await grade(), before);
+    await click("Last");
     const second = await p.context().newPage();
     await second.goto(url);
     await second

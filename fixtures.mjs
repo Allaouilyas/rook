@@ -34,6 +34,20 @@ try {
       if (!test) throw Error(message);
       count++;
     };
+    const { accuracyOf, loss, moveAccuracy } = await import("/engine.ts");
+    const row = (accuracy, confidence = "") => ({ accuracy, confidence });
+    check(accuracyOf([row(100), row(100)]) === 100, "perfect");
+    check(accuracyOf([row(0), row(100, "Forced")]) === 0, "forced");
+    check(accuracyOf([row(100, "Forced")]) === undefined, "no choice");
+    check(accuracyOf([row(100), row(0)]) < 50, "severe penalty");
+    check(moveAccuracy(10) < moveAccuracy(5), "monotone");
+    const L = (color, cp, end) =>
+      loss({ color, san: "a3" }, { cp, line: ["d4"] }, { cp: end });
+    check(Math.abs(L("w", 0, -100) - L("b", 0, 100)) < 1e-9, "symmetry");
+    check(
+      L("w", 1000, 900) < L("w", 0, -100) && L("b", 0, -100) === 0,
+      "saturation",
+    );
     const chess = new Chess();
     for (const san of ["e4", "a6", "e5", "d5", "exd6"]) chess.move(san);
     check(material(chess.fen()) === 1, "en passant");
@@ -119,7 +133,8 @@ try {
     t.setUTCDate(15);
     const who = { site: "Chess.com", name: "bob", since: +t };
     const signal = new AbortController().signal;
-    window.fetch = async (url) => {
+    window.fetch = async (url, init) => {
+      check(init.cache === "no-cache", "revalidate monthly archive");
       urls.push(url);
       return Response.json({ games: [] });
     };

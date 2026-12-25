@@ -3,7 +3,7 @@ import { Chess, type Move } from "chess.js";
 import { Chessground } from "@lichess-org/chessground";
 import { sound } from "./sound";
 import type { Dests } from "@lichess-org/chessground/types";
-import { chance, label, type Score } from "./engine";
+import { accuracyOf, loss, moveAccuracy, label, type Score } from "./engine";
 
 export type Profile = {
   name: string;
@@ -227,11 +227,6 @@ const categories = [
   "Miss",
   "Blunder",
 ];
-export function loss(m: Move, a: Score, b: Score) {
-  return m.san === a.line[0]
-    ? 0
-    : Math.max(0, (m.color === "w" ? 1 : -1) * (chance(a.cp) - chance(b.cp)));
-}
 export function poolFor(tc: string) {
   if (!tc || !/^(\d+)(\+\d+)?$/.test(tc))
     return tc?.includes("/") ? "daily" : "";
@@ -285,7 +280,8 @@ export function Report({
       grade: verdict(j),
       phase,
       drop,
-      accuracy: 100 * Math.exp(-drop / 18),
+      accuracy: moveAccuracy(drop),
+      confidence: new Chess(m.before).moves().length === 1 ? "Forced" : "",
       cp:
         a.mate != null || b.mate != null
           ? null
@@ -297,16 +293,18 @@ export function Report({
   type Row = (typeof rows)[number];
   const mean = (r: number[]) => r.reduce((a, b) => a + b, 0) / r.length;
   const accuracy = (r: Row[]) =>
-    r.length ? mean(r.map((x) => x.accuracy)).toFixed(1) + "%" : "—";
+    accuracyOf(r) == null ? "—" : accuracyOf(r)!.toFixed(1) + "%";
   const players = names.map((name, k) => {
     const list = rows.filter((x) => x.side === k);
     const mine = !!profile.name && name.toLowerCase() === profile.name;
     const current = mine && pool ? profile.ratings[pool] : undefined;
     const rating = Number(headers[k ? "BlackElo" : "WhiteElo"]) || undefined;
     const cp = list.flatMap((x) => (x.cp == null ? [] : [x.cp]));
-    const sample = list.filter((x) => x.grade !== "Book");
+    const sample = list.filter(
+      (x) => x.grade !== "Book" && x.confidence !== "Forced",
+    );
     const anchor = rating || (isChess ? current : undefined);
-    const quality = mean(sample.map((x) => x.accuracy));
+    const quality = accuracyOf(sample) ?? 0;
     const guess = anchor
       ? anchor + (quality - (60 + anchor / 90)) * 24
       : 1500 + (quality - 77) * 42;
@@ -425,9 +423,11 @@ export function Report({
       <details>
         <summary>How to read these estimates</summary>
         <p>
-          Choose any nonzero count to step through the moves. Accuracy averages
-          100 × exp(−loss / 18), using estimated winning chances lost in
-          percentage points. Average centipawn loss excludes mate scores.
+          Choose any nonzero count to step through the moves. Forced replies are
+          excluded. Each move scores 100 × exp(−loss / 18) using estimated
+          chance lost in percentage points. Rook subtracts the average of mean
+          and root-mean-square move penalties from 100 so large errors carry
+          more weight. Average centipawn loss excludes mate scores.
         </p>
         <p>
           Game rating is a rough, uncalibrated estimate for this game only. It
