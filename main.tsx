@@ -78,6 +78,7 @@ async function recent(site: string, name: string) {
 }
 import {
   sourceId,
+  missingStarts,
   assess,
   Game as GameType,
   defaults,
@@ -813,32 +814,50 @@ function App({
     status: monitor,
     seconds,
     check,
-  } = useMonitor(links, paused || !!saved?.spectator, (rows, p) => {
-    const incoming: Game[] = [];
-    for (const row of rows) {
-      try {
-        if (games.some((g) => g.pgn === row)) continue;
-        const g = make(row);
-        if (!excluded.includes(g.id!) && matches(g, p))
-          incoming.push({
-            ...g,
-            site: p.site,
-            arrival: "new",
-            queued: keyOf(p),
+  } = useMonitor(
+    links,
+    paused || !!saved?.spectator,
+    (rows, p) => {
+      const incoming: Game[] = [];
+      for (const row of rows) {
+        try {
+          if (games.some((g) => g.pgn === row)) continue;
+          const g = make(row);
+          if (!excluded.includes(g.id!) && matches(g, p))
+            incoming.push({
+              ...g,
+              site: p.site,
+              arrival: "new",
+              queued: keyOf(p),
+            });
+        } catch {}
+      }
+      if (incoming.length)
+        save((old) => {
+          const ids = new Set(old.map((g) => g.id));
+          const extra = incoming.filter((g) => {
+            if (ids.has(g.id)) return false;
+            ids.add(g.id);
+            return true;
           });
-      } catch {}
-    }
-    if (incoming.length)
-      save((old) => {
-        const ids = new Set(old.map((g) => g.id));
-        const extra = incoming.filter((g) => {
-          if (ids.has(g.id)) return false;
-          ids.add(g.id);
-          return true;
+          return extra.length ? [...old, ...extra] : old;
         });
-        return extra.length ? [...old, ...extra] : old;
-      });
-  });
+    },
+    (archive, p) => {
+      const starts = missingStarts(
+        games.filter((g) => matches(g, p)),
+        archive,
+      );
+      if (starts.size)
+        save((old) =>
+          old.map((g) =>
+            g.id && starts.has(g.id)
+              ? { ...g, startedUTC: starts.get(g.id) }
+              : g,
+          ),
+        );
+    },
+  );
   const queued = games.find(
     (g) => g.queued && links.some((p) => p.auto && keyOf(p) === g.queued),
   );

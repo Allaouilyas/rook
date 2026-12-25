@@ -8,6 +8,7 @@ export function useMonitor(
   links: Link[],
   paused: boolean,
   receive: (games: string[], p: Link) => void,
+  sync: (rows: { url?: string; pgn: string }[], p: Link) => void,
 ) {
   const [status, set] = useState("Monitoring off");
   const manual = useRef<(() => void) | null>(null);
@@ -18,6 +19,8 @@ export function useMonitor(
     const timer = setInterval(() => clock(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [next]);
+  const syncRef = useRef(sync);
+  syncRef.current = sync;
   const receiver = useRef(receive);
   receiver.current = receive;
   useEffect(() => {
@@ -67,6 +70,7 @@ export function useMonitor(
               latest = Math.max(t, latest);
             },
             extra,
+            (games) => syncRef.current(games, p),
           );
           if (signal.aborted) return;
           retries.delete(keyOf(p));

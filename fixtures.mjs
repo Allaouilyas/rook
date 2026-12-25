@@ -125,6 +125,27 @@ try {
       playedAt({ pgn: draw, date: "2026.12.25" }).text === "2026.12.25",
       "unknown start time",
     );
+    const { missingStarts } = await import("/library.ts");
+    const savedGame = {
+      pgn: draw,
+      id: "chess:live:1234",
+      players: ["Ana", "Bob"],
+      date: "2026.12.25",
+    };
+    const remote = {
+      pgn: timed.pgn + "\n" + draw.replace("1234", "abc-123"),
+      url: "https://www.chess.com/game/live/1234",
+    };
+    check(
+      missingStarts([savedGame], [remote]).get(savedGame.id) ===
+        "2026.12.25 01:40:00",
+      "recover original time",
+    );
+    check(
+      missingStarts([{ ...savedGame, id: "other" }], [remote, remote]).size ===
+        0,
+      "ambiguous rematches",
+    );
     const g = restore([{ pgn: draw, s: [], at: 90, queued: "x" }])[0];
     check(g.at === 2 && !g.checked && !g.queued, "safe restore");
     let failed = false;

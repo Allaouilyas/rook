@@ -104,6 +104,7 @@ export async function completed(
   signal: AbortSignal,
   latest?: (time: number) => void,
   extra = false,
+  archive?: (games: { url?: string; pgn: string }[]) => void,
 ) {
   const now = Date.now(),
     since = p.since;
@@ -170,6 +171,15 @@ export async function completed(
       signal,
     );
     const body = await r.json();
+    if (!signal.aborted)
+      archive?.(
+        body.games.filter(
+          (g: { rules: string; end_time: number }) =>
+            g.rules === "chess" &&
+            Number.isFinite(g.end_time) &&
+            g.end_time * 1000 <= now,
+        ),
+      );
     for (const g of body.games)
       if (g.rules === "chess" && Number.isFinite(g.end_time))
         latest?.(g.end_time * 1000);
@@ -187,6 +197,7 @@ export async function completed(
     // check on return or manual refresh, never bypass a provider cooldown.
     if (
       extra &&
+      !rows.some((g) => now - g.end_time * 1000 < 60000) &&
       !signal.aborted &&
       month === new Date(now).toISOString().slice(0, 7).replace("-", "/") &&
       now - (lastExport.get(keyOf(p)) || 0) > 60000

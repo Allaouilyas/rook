@@ -66,6 +66,7 @@ export type Game = {
   notes?: Note[];
   book?: string;
   date?: string;
+  startedUTC?: string;
   players?: string[];
   speed?: string;
   engine?: string;
@@ -352,11 +353,17 @@ export function assess(
   memo.set(b, { a, prev, m, entry });
   return entry;
 }
-export function playedAt(g: { pgn: string; date?: string }) {
+export function playedAt(g: {
+  pgn: string;
+  date?: string;
+  startedUTC?: string;
+}) {
   const get = (key: string) =>
     g.pgn.match(new RegExp("^\\[" + key + ' "([^"]+)"\\]', "mi"))?.[1];
-  const date = get("UTCDate") || g.date || get("Date") || "";
+  const date =
+    g.startedUTC?.slice(0, 10) || get("UTCDate") || g.date || get("Date") || "";
   const time =
+    g.startedUTC?.slice(11) ||
     get("UTCTime") ||
     (/^(UTC|GMT)$/i.test(get("Timezone") || "") ? get("StartTime") : undefined);
   if (!time || !/^\d{2}:\d{2}:\d{2}$/.test(time))
@@ -525,4 +532,49 @@ export function annotate(g: Game) {
     " " +
     (c.getHeaders().Result || "*")
   );
+}
+
+export function missingStarts(
+  games: Game[],
+  archive: { url?: string; pgn: string }[],
+) {
+  const updates = new Map<string, string>();
+  for (const game of games) {
+    if (!game.id || !game.date || playedAt(game).sort.includes(" ")) continue;
+    const matches = archive.filter(
+      (x) =>
+        x.pgn &&
+        x.pgn.includes(game.date!) &&
+        game.players?.every((n) =>
+          x.pgn.toLowerCase().includes('"' + n.toLowerCase() + '"'),
+        ),
+    );
+    const exact = matches.filter(
+      (x) =>
+        sourceId(x.pgn) === game.id ||
+        (x.url && sourceId('[Link "' + x.url + '"]') === game.id),
+    );
+    const same = exact.length
+      ? exact
+      : matches.filter((x) => {
+          try {
+            const a = identify(x.pgn),
+              b = identify(game.pgn);
+            return (
+              a.players.join("|").toLowerCase() ===
+                b.players.join("|").toLowerCase() &&
+              a.moves[0].before === b.moves[0].before &&
+              a.moves.map((m) => m.lan).join(" ") ===
+                b.moves.map((m) => m.lan).join(" ")
+            );
+          } catch {
+            return false;
+          }
+        });
+    if (same.length === 1) {
+      const start = playedAt(same[0]).sort;
+      if (start.includes(" ")) updates.set(game.id, start);
+    }
+  }
+  return updates;
 }
