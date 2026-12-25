@@ -102,6 +102,20 @@ export function Settings({
           onChange={(e) => set({ player: e.target.value })}
         />
       </label>
+      <label>
+        Cloud preview (optional)
+        <input
+          type="checkbox"
+          checked={!!value.cloudPreview}
+          onChange={(e) => set({ cloudPreview: e.target.checked })}
+        />
+      </label>
+      <p>
+        For new completed games, share selected board positions with Lichess and
+        StockfishOnline for preliminary evaluations. No player names or full
+        PGN. Final checks use local Stockfish. Changes apply to the next
+        analysis.
+      </p>
       <p>Manage automatic review and public usernames in Profiles.</p>{" "}
       <button onClick={() => onChange(defaults)}>Restore defaults</button>
     </dialog>

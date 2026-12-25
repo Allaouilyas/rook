@@ -3,7 +3,14 @@ import { Chess, type Move } from "chess.js";
 import { Chessground } from "@lichess-org/chessground";
 import { sound } from "./sound";
 import type { Dests } from "@lichess-org/chessground/types";
-import { accuracyOf, loss, moveAccuracy, label, type Score } from "./engine";
+import {
+  playedScore,
+  accuracyOf,
+  loss,
+  moveAccuracy,
+  label,
+  type Score,
+} from "./engine";
 
 export type Profile = {
   name: string;
@@ -260,7 +267,7 @@ export function Report({
   let end = false;
   const rows = moves.map((m, j) => {
     const a = s[j],
-      b = s[j + 1],
+      b = playedScore(m, a, s[j + 1]),
       sign = m.color === "w" ? 1 : -1;
     const material = m.before
       .split(" ")[0]

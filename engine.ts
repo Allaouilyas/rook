@@ -1,5 +1,7 @@
 import { Chess, type Move } from "chess.js";
 export type Score = {
+  cloud?: string;
+  played?: Score;
   requested?: number;
   confirmed?: boolean;
   second?: Score;
@@ -14,9 +16,17 @@ export const label = (s: Score) =>
   s.mate != null
     ? (s.mate < 0 ? "−" : "") + "M" + Math.abs(s.mate)
     : (s.cp > 0 ? "+" : "") + (s.cp / 100).toFixed(2);
+export function playedScore(m: Move, a: Score, b: Score) {
+  if (a.line[0] === m.san) return a;
+  return (
+    [a.played, a.second].find(
+      (x) => x && x.depth >= a.depth && x.line[0] === m.san,
+    ) ?? b
+  );
+}
 export function grade(m: Move, a: Score, b: Score) {
   const sign = m.color === "w" ? 1 : -1;
-  const loss = sign * (chance(a.cp) - chance(b.cp));
+  const loss = sign * (chance(a.cp) - chance(playedScore(m, a, b).cp));
   const best = m.san === a.line[0];
   const value = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
   const board = new Chess(m.after);
@@ -56,7 +66,11 @@ export function grade(m: Move, a: Score, b: Score) {
 export function loss(m: Move, a: Score, b: Score) {
   return m.san === a.line[0]
     ? 0
-    : Math.max(0, (m.color === "w" ? 1 : -1) * (chance(a.cp) - chance(b.cp)));
+    : Math.max(
+        0,
+        (m.color === "w" ? 1 : -1) *
+          (chance(a.cp) - chance(playedScore(m, a, b).cp)),
+      );
 }
 export function moveAccuracy(drop: number) {
   return 100 * Math.exp(-drop / 18);

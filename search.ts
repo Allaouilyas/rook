@@ -1,3 +1,4 @@
+import { previewCloud, readPositions, remember } from "./acceleration";
 import { Chess, type Move } from "chess.js";
 import { chance, type Score } from "./engine";
 export const version = "Stockfish 18 · 18.0.8";
@@ -52,6 +53,7 @@ export function createEngine(single = false) {
     only?: number,
     force = false,
     verify = true,
+    cloudPreview = false,
   ) {
     const scores = previous.slice();
     const max =
@@ -66,7 +68,7 @@ export function createEngine(single = false) {
     const initial = moves[0]?.before ?? new Chess().fen();
     const uci = moves.map((x) => x.lan);
     const pos = new Chess(initial);
-    let suffix = "";
+    let suffix = initial.split(" ").slice(0, 5).join(" ");
     const positions = Array.from({ length: moves.length + 1 }, (_, i) => {
       if (i) {
         const m = moves[i - 1];
@@ -82,6 +84,38 @@ export function createEngine(single = false) {
         sign: pos.turn() === "w" ? 1 : -1,
       };
     });
+
+    const incoming = new Map<number, Score>(),
+      writes = new Map<string, Score>();
+    const network = new AbortController();
+    if (cloudPreview && !verify && moves.length && only === undefined && !force)
+      void previewCloud(
+        positions.map((p) => p.fen),
+        AbortSignal.any([signal, network.signal]),
+        (i, x) => incoming.set(i, x),
+      );
+    const disk =
+      moves.length && !force && only === undefined
+        ? await readPositions()
+        : new Map<string, Score>();
+    if (signal.aborted) {
+      network.abort();
+      throw Error("Cancelled");
+    }
+    const planned = new Set<number>();
+    if (verify && depth >= 14 && previous.length === positions.length && !force)
+      moves.forEach((m, i) => {
+        const a = previous[i],
+          b = previous[i + 1];
+        if (
+          !a.cloud &&
+          !b.cloud &&
+          a.depth < depth &&
+          uncertain(m, a, b) &&
+          Math.abs(chance(a.cp) - chance(b.cp)) >= 10
+        )
+          planned.add(i);
+      });
     async function run(n: number) {
       clearTimeout(idle);
       if (pool && threads !== n) release(pool);
@@ -143,13 +177,34 @@ export function createEngine(single = false) {
           target: number,
           pv: number,
           ignore = false,
+          restricted?: Move,
         ) {
           const p = positions[i];
           const old = scores[i];
-          const cached = cache.get(p.key);
+          const candidateKey = p.key + ":move:" + restricted?.lan;
+          if (restricted && !force) {
+            const saved = disk.get(candidateKey);
+            if (
+              saved &&
+              saved.depth >= target &&
+              saved.line[0] === restricted.san
+            ) {
+              scores[i] = { ...old, played: saved };
+              return;
+            }
+          }
+          const cached = [
+            cache.get(p.key),
+            disk.get(p.key),
+            ...(verify ? [] : [incoming.get(i)]),
+          ]
+            .filter((x): x is Score => !!x)
+            .sort((a, b) => b.depth - a.depth)[0];
           const enough = (x?: Score) =>
             x &&
-            (x.requested ?? x.depth) >= target &&
+            (!verify || !x.cloud) &&
+            (x.depth >= target ||
+              (x.mate != null && (x.requested ?? 0) >= target)) &&
             (pv === 1 || x.confirmed);
           if (!ignore && enough(old)) return;
           if (!ignore && cached && enough(cached)) {
@@ -176,7 +231,9 @@ export function createEngine(single = false) {
                 "position fen " +
                   initial +
                   (i ? " moves " + uci.slice(0, i).join(" ") : ""),
-                "go depth " + target,
+                "go depth " +
+                  target +
+                  (restricted ? " searchmoves " + restricted.lan : ""),
               ],
               "bestmove",
             );
@@ -219,13 +276,33 @@ export function createEngine(single = false) {
                 new Chess(p.fen).moves().length === 1;
             }
           }
+          if (restricted) {
+            if (next.line[0] !== restricted.san)
+              throw Error("Unexpected candidate move");
+            if (!single) writes.set(candidateKey, next);
+            scores[i] = { ...scores[i], played: next };
+            return;
+          }
           scores[i] = next;
+          if (next.depth >= 12 && !single) writes.set(p.key, next);
           cache.set(p.key, next);
           if (cache.size > 1800) cache.delete(cache.keys().next().value!);
         }
         if (only === -1) {
           await evaluate(moves.length, depth, 1);
-          await evaluate(moves.length - 1, depth, 2);
+          const j = moves.length - 1;
+          await evaluate(j, depth, 2);
+          const a = scores[j],
+            m = moves[j];
+          if (
+            depth >= 14 &&
+            a.mate == null &&
+            a.line[0] !== m.san &&
+            a.second?.line[0] !== m.san &&
+            !positions[j + 1].terminal &&
+            uncertain(m, a, scores[j + 1])
+          )
+            await evaluate(j, a.depth, 1, true, m);
         } else if (only !== undefined) {
           update(scores, n, "Deepening", only);
           await evaluate(
@@ -247,8 +324,12 @@ export function createEngine(single = false) {
             );
             await evaluate(
               i,
-              Math.max(depth, old?.requested ?? old?.depth ?? 0),
-              old?.confirmed ? 2 : 1,
+              Math.max(
+                depth,
+                old?.cloud ? 0 : (old?.requested ?? old?.depth ?? 0),
+                planned.has(i) ? depth + 2 : 0,
+              ),
+              old?.confirmed || planned.has(i) ? 2 : 1,
               force,
             );
             if (scores[i] !== old)
@@ -280,6 +361,18 @@ export function createEngine(single = false) {
                 ),
                 1,
               );
+              const root = scores[j],
+                m = moves[j];
+              if (
+                depth >= 14 &&
+                root.line[0] !== m.san &&
+                root.second?.line[0] !== m.san &&
+                root.played?.line[0] !== m.san &&
+                root.mate == null &&
+                !positions[j + 1].terminal
+              ) {
+                await evaluate(j, root.depth, 1, true, m);
+              }
               update([...scores], n, stage);
             }
           }
@@ -296,6 +389,9 @@ export function createEngine(single = false) {
     } catch (e) {
       if (signal.aborted || max === 1) throw e;
       await run(1);
+    } finally {
+      network.abort();
+      if (writes.size) await remember(writes);
     }
     return scores;
   }

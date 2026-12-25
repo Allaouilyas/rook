@@ -652,3 +652,21 @@
     flex-basis: 100%;
   }
 }
+
+.work .moveComparison {
+  display: flex;
+  gap: 3px 10px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  font-size: 13px;
+  color: #213a2d;
+  font-variant-numeric: tabular-nums;
+}
+.work .moveComparison small {
+  font-size: 11px;
+  color: #405345;
+}
+.work .previewStatus {
+  color: var(--green);
+  font-weight: 600;
+}

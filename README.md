@@ -95,3 +95,15 @@ The graph maps centipawns c to 100 / (1 + exp(-c/280)). This is a display heuris
 ## Licensing
 
 GPL version 3. See LICENSE. The build generates notices.txt with license texts, credits and source locations. Keep the source repository public when distributing the site. Stockfish.js and Chessground use GPL terms. Chess pieces by Colin M. L. Burnett. React, React DOM, scheduler and idb-keyval use MIT terms and chess.js uses BSD-2-Clause.
+
+## How to read a deep review
+
+Choose Deep 18 or Depth 22 and run Reanalyze for older reviews. Preview results can change. The full pass uses local Stockfish 18 at the selected depth throughout the game. Rook preselects likely turning points and checks uncertain moves with multiple lines at two extra plies (minimum 12). From depth 14, when a critical move is outside the top two, Rook can search that move separately from the same root. Terminal and forced mate positions have special handling.
+
+Scores are from White's perspective. A loss of 100 cp is one pawn of evaluation from the mover's perspective. Move grades use estimated winning chance lost, so a close alternative can still be excellent. When Rook uses the following position instead, the comparison shows its depth separately. Searches can disagree. These are engine estimates, not proof of perfect play.
+
+Rook stores up to 1,200 local search results from depth 12 in IndexedDB, keyed by engine version, position, reversible history and, for a restricted search, the candidate move. Clearing browser data also removes this cache.
+
+Cloud preview is off by default. If enabled in preferences, Rook can send up to three sampled positions to Lichess and five to StockfishOnline per preview as FEN. Providers see your IP address and those positions. Rook omits game headers and account credentials. Network results can only help the preview. Offline or slow requests never block the local search. Leave this off for private games.
+
+After building, run `node deep.mjs` with Edge installed for a depth-18 tactical and cache test using synthetic preview data.

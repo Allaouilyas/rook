@@ -6,7 +6,7 @@ import type { Move } from "chess.js";
 import "@lichess-org/chessground/assets/chessground.base.css";
 import "@lichess-org/chessground/assets/chessground.cburnett.css";
 import { get, setMany, getMany, delMany } from "idb-keyval";
-import { label } from "./engine";
+import { playedScore, label } from "./engine";
 import "./style.css";
 import { Account, Report, Practice, poolFor, type Profile } from "./report";
 import "./report.css";
@@ -262,7 +262,7 @@ function App({
   const complete = s.length === moves.length + 1;
   const [i, setPosition] = useState(game.at ?? (game.pgn === demo ? 31 : 1)),
     [flip, turn] = useState(saved?.flip || false),
-    [depth, choose] = useState(saved?.depth || 14);
+    [depth, choose] = useState(saved?.depth || 18);
   const [error, warn] = useState(""),
     [busy, run] = useState(0),
     [site, change] = useState("Lichess"),
@@ -747,6 +747,7 @@ function App({
           undefined,
           false,
           false,
+          options.cloudPreview,
         );
         if (ctrl.signal.aborted) return;
       }
@@ -903,6 +904,7 @@ function App({
             undefined,
             false,
             false,
+            options.cloudPreview,
           );
           if (ctrl.signal.aborted) return;
           const preview = enrich(
@@ -1519,6 +1521,13 @@ function App({
                   hiddenMove={focus}
                 />
               )}
+              {complete && !game.checked && !focus && (
+                <small className="previewStatus">
+                  Preview ·{" "}
+                  {busy ? "Deep checks running" : "Resume for final grades"}
+                  {s.some((x) => x.cloud) ? " · cloud assisted" : ""}
+                </small>
+              )}
               <div className="row engine">
                 <small>{busy ? stage + " · " + busy + " CPU" : "SF 18"}</small>
                 <select
@@ -1649,6 +1658,14 @@ function App({
                     )}
                     <em>{evaluation ? label(evaluation) : "…"}</em>
                   </h2>
+                  {path.length > 0 && analysis.before && evaluation && (
+                    <Comparison
+                      move={path.at(-1)!}
+                      a={analysis.before}
+                      b={evaluation}
+                      preview={!!analysis.preview}
+                    />
+                  )}
                   {path.length > 0 && (
                     <div className="insight">
                       <p>{describe(path.at(-1)!)}</p>
@@ -1938,6 +1955,14 @@ function App({
                         <em>{b && label(b)}</em>
                       </h2>
 
+                      {m && a && b && (
+                        <Comparison
+                          move={m}
+                          a={a}
+                          b={b}
+                          preview={!game.checked}
+                        />
+                      )}
                       {m ? (
                         <div className="insight">
                           <p>{notes[i - 1]?.text || describe(m)}</p>
@@ -2259,6 +2284,44 @@ function Lessons({
         </button>
       )}
     </details>
+  );
+}
+function Comparison({
+  move,
+  a,
+  b,
+  preview,
+}: {
+  move: import("chess.js").Move;
+  a: import("./engine").Score;
+  b: import("./engine").Score;
+  preview: boolean;
+}) {
+  const top = a.line[0],
+    score = playedScore(move, a, b);
+  if (!top) return null;
+  const same = top === move.san;
+  const loss = (move.color === "w" ? 1 : -1) * (a.cp - score.cp);
+  return (
+    <div className="moveComparison">
+      <strong>
+        {preview ? "Preview" : "Stockfish"} ·{" "}
+        {same ? "Top choice" : "Best " + top} {label(a)}
+      </strong>
+      {!same && (
+        <span>
+          Played {move.san} {label(score)}
+        </span>
+      )}
+      <small>
+        {a.cloud || b.cloud ? "Cloud preview" : "D" + a.depth}
+        {!same && (score === b ? " · after D" + b.depth : " · same position")}
+        {!same &&
+          a.mate == null &&
+          score.mate == null &&
+          (loss < 0 ? " · searches disagree" : " · " + loss + " cp lost")}
+      </small>
+    </div>
   );
 }
 function Calculation({

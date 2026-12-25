@@ -1,5 +1,6 @@
 import { Chess, type Move, type Square } from "chess.js";
 import {
+  playedScore,
   accuracyOf,
   loss,
   moveAccuracy,
@@ -24,6 +25,7 @@ export const defaults = {
   player: "",
   lichess: "",
   sync: false,
+  cloudPreview: false,
 };
 export type Options = typeof defaults;
 export const grades = [
@@ -295,7 +297,7 @@ export function assess(
       " Estimated chances fall from " +
       Math.round(chance(sign * a.cp)) +
       "% to " +
-      Math.round(chance(sign * b.cp)) +
+      Math.round(chance(sign * playedScore(m, a, b).cp)) +
       "%.";
   const theme = /fork/i.test(text)
     ? "Fork"
