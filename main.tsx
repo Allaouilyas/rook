@@ -1455,37 +1455,96 @@ function App({
                   <button onClick={() => show(false)}>Follow moves</button>
                 </article>
               ) : variation && !overview ? (
-                <article className="lab" data-grade={attempted?.grade}>
+                <article
+                  className="lab coachNote"
+                  data-grade={attempted?.grade || ""}
+                >
                   <small>
-                    VARIATION · FROM POSITION {variation.root}{" "}
-                    {s[variation.root] ? " · " + label(s[variation.root]) : ""}
+                    VARIATION · FROM POSITION {variation.root}
+                    {analysis.preview ? " · PREVIEW" : ""}
                   </small>
                   <h2>
                     {path.at(-1)?.san ||
                       (evaluation?.line[0]
                         ? "Best move · " + evaluation.line[0]
-                        : "Choose a move")}{" "}
+                        : "Choose a move")}
+                    {attempted && (
+                      <span className={"compare " + attempted.grade}>
+                        <b>{attempted.grade}</b>
+                      </span>
+                    )}
                     <em>{evaluation ? label(evaluation) : "…"}</em>
                   </h2>
-                  {attempted && (
-                    <div className="compare">
-                      <b>{attempted.grade}</b> ·{" "}
-                      {analysis.preview
-                        ? "Provisional"
-                        : "Depth " + analysis.score?.depth}{" "}
-                      · {label(analysis.before!)} → {label(evaluation!)}
-                      {original && variation && (
-                        <p>
-                          Played {moves[variation.root].san} {label(original)}{" "}
-                          {delta !== undefined &&
-                            " · " +
-                              (delta > 0 ? "+" : "") +
-                              delta.toFixed(2) +
-                              " for " +
-                              (current?.color === "w" ? "White" : "Black")}
-                        </p>
+                  {path.length > 0 && (
+                    <div className="insight">
+                      <p>{describe(path.at(-1)!)}</p>
+                    </div>
+                  )}
+                  {analysis.error && <p role="alert">{analysis.error}</p>}
+                  {!evaluation && !analysis.error && (
+                    <p>
+                      {path.length
+                        ? "Evaluating your line…"
+                        : "Select a piece and try a different move."}
+                    </p>
+                  )}
+                  <div className="lineTools">
+                    {evaluation && (
+                      <button
+                        className="toggleAnalysis"
+                        aria-expanded={more}
+                        onClick={() => expandCoach(!more)}
+                      >
+                        {more ? "▾ Hide analysis" : "▸ Analysis"}
+                      </button>
+                    )}
+                    {attempted && ideaButton}
+                  </div>
+                  {more && evaluation && (
+                    <div className="insideAnalysis">
+                      {attempted && (
+                        <div>
+                          From{" "}
+                          {s[variation.root] ? label(s[variation.root]) : "–"} ·{" "}
+                          {analysis.preview
+                            ? "Provisional"
+                            : "Depth " + analysis.score?.depth}{" "}
+                          · {label(analysis.before!)} → {label(evaluation!)}
+                          {original && variation && (
+                            <p>
+                              Played {moves[variation.root].san}{" "}
+                              {label(original)}{" "}
+                              {delta !== undefined &&
+                                " · " +
+                                  (delta > 0 ? "+" : "") +
+                                  delta.toFixed(2) +
+                                  " for " +
+                                  (current?.color === "w" ? "White" : "Black")}
+                            </p>
+                          )}
+                        </div>
                       )}
-                      {ideaButton}
+                      {path.length > 0 && (
+                        <Coach
+                          move={path.at(-1)!}
+                          a={analysis.before}
+                          b={evaluation}
+                          grade={attempted?.grade || ""}
+                        />
+                      )}
+                      <small>
+                        STOCKFISH · D{evaluation.depth} · WHITE PERSPECTIVE
+                      </small>
+                      <p>{evaluation.line.join(" ") || "Game over"}</p>
+                      {evaluation.line.length > 0 && (
+                        <button
+                          onClick={() =>
+                            play(new Chess(currentFen).move(evaluation.line[0]))
+                          }
+                        >
+                          Play best move · {evaluation.line[0]}
+                        </button>
+                      )}
                     </div>
                   )}
                   <div className="sequence">
@@ -1526,45 +1585,6 @@ function App({
                         </button>
                       ))}
                     </details>
-                  )}
-                  {path.length > 0 && (
-                    <Coach
-                      move={path.at(-1)!}
-                      a={analysis.before}
-                      b={evaluation}
-                      grade={attempted?.grade || ""}
-                    />
-                  )}
-                  {analysis.error && <p role="alert">{analysis.error}</p>}
-                  {evaluation ? (
-                    <>
-                      <small>
-                        STOCKFISH · D{evaluation.depth} · WHITE PERSPECTIVE
-                      </small>
-                      <p>{evaluation.line.join(" ") || "Game over"}</p>
-                      {evaluation.line.length > 0 && (
-                        <button
-                          onClick={() =>
-                            variation.path[variation.cursor]?.san ===
-                            evaluation.line[0]
-                              ? step(1)
-                              : play(
-                                  new Chess(currentFen).move(
-                                    evaluation.line[0],
-                                  ),
-                                )
-                          }
-                        >
-                          Play best move · {evaluation.line[0]}
-                        </button>
-                      )}
-                    </>
-                  ) : (
-                    <p>
-                      {path.length
-                        ? "Evaluating your line…"
-                        : "Select a piece and try a different move."}
-                    </p>
                   )}
                 </article>
               ) : complete && overview ? (

@@ -171,12 +171,12 @@ export function Coach({
   const response = b?.line.length ? lineReason(move.after, b.line) : "";
   return (
     <div className="insight">
-      <p>
-        {describe(move)}{" "}
-        {grade === "Brilliant"
-          ? "This offers material to a cheaper attacker while keeping a competitive position."
-          : ""}
-      </p>
+      {grade === "Brilliant" && (
+        <p>
+          This offers material to a cheaper attacker while keeping a competitive
+          position.
+        </p>
+      )}
       {different && a && (
         <p>
           <b>

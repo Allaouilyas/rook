@@ -513,9 +513,51 @@
   border-left: 4px solid var(--accent, transparent);
   padding: 9px 12px;
 }
-.work .lab[data-grade] {
-  border-left: 4px solid var(--accent, transparent);
-  background: color-mix(in srgb, var(--accent, transparent) 12%, var(--button));
+.work aside article.lab.coachNote {
+  padding: 9px 12px;
+  min-height: 0;
+}
+.work aside .lab small {
+  color: #405345;
+  font-size: 12px;
+}
+.work .lab .compare {
+  padding: 0;
+}
+.work .lab .lineTools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+.work aside .lab .toggleAnalysis {
+  color: #264429;
+  background: transparent;
+  padding: 3px 0;
+  font-size: 13px;
+}
+.work .lab .sequence {
+  flex-wrap: nowrap;
+  overflow: auto;
+  gap: 4px;
+  margin: 4px 0 0;
+}
+.work aside .lab button {
+  font-size: 13px;
+  min-height: 30px;
+  padding: 4px 8px;
+}
+.work .lab .insideAnalysis p {
+  margin: 3px 0;
+  line-height: 1.45;
+  font-size: 14px;
+}
+.work .lab .otherLines {
+  margin-top: 6px;
+}
+.work aside .lab .sequence button.active {
+  color: #fff;
+  background: #315733;
 }
 .work .explain .coachNote button.toggleAnalysis {
   background: transparent;
